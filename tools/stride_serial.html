@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stride USB console</title>
+<style>
+  :root { --bg:#f6f7f5; --card:#fff; --line:#dde1dc; --muted:#6b736c; --accent:#16705a; --warn:#b3261e; --ok:#1f7a3a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:#1d221e; }
+  header { position:sticky; top:0; background:var(--card); border-bottom:1px solid var(--line); padding:10px 16px; display:flex; gap:12px; align-items:center; z-index:2; }
+  header h1 { font-size:17px; margin:0; flex:1; }
+  main { max-width:1100px; margin:0 auto; padding:14px; display:grid; gap:12px; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .card h2 { font-size:15px; margin:0 0 8px; }
+  .wide { grid-column: 1 / -1; }
+  button { font:inherit; padding:8px 12px; border-radius:10px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.warn { color:var(--warn); border-color:#e8b4b0; }
+  button:disabled { opacity:.45; cursor:default; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }
+  .muted { color:var(--muted); } .small { font-size:12px; }
+  .nodes { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
+  .node { border:1px solid var(--line); border-radius:12px; padding:8px; font-size:13px; }
+  .node b.name { display:block; font-size:14px; margin-bottom:2px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#bbb; margin-right:5px; }
+  .dot.on { background:var(--ok); } .dot.off { background:var(--warn); }
+  .feet { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .foot { border:1px solid var(--line); border-radius:14px; padding:10px; text-align:center; }
+  .foot .big { font-size:46px; font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums; }
+  .foot.hit { animation: hit .35s ease-out; } @keyframes hit { from { background:#34c75966; } to { background:transparent; } }
+  table { width:100%; border-collapse:collapse; font-size:13px; } th, td { border-bottom:1px solid var(--line); padding:4px 6px; text-align:left; vertical-align:top; }
+  select, input[type=text] { font:inherit; padding:8px; border-radius:10px; border:1px solid var(--line); width:100%; }
+  input[type=number] { font:inherit; width:72px; padding:6px; }
+  .step { border:1px solid var(--line); border-radius:12px; padding:8px 10px; margin:6px 0; display:grid; grid-template-columns:1fr auto; gap:6px; align-items:center; }
+  .step.done { opacity:.7; } .count { font-weight:700; min-width:28px; text-align:center; }
+  pre#log { height:180px; overflow:auto; background:#111; color:#cfe; font-size:11px; padding:8px; border-radius:10px; margin:0; }
+  .ok { color:var(--ok); } .bad { color:var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Stride USB console <span id="conn" class="muted small">not connected</span></h1>
+  <button id="btnConnect" class="primary">Connect hub (USB)</button>
+</header>
+<main>
+  <section class="card wide">
+    <h2>Nodes</h2>
+    <div class="nodes" id="nodes"></div>
+    <div class="row">
+      <button data-cmd="new_session" class="primary">New session</button>
+      <button data-cmd="start">Start run</button>
+      <button data-cmd="stop" class="warn">Stop</button>
+      <input id="markText" type="text" placeholder="mark label (≤ 23 chars)" style="max-width:220px">
+      <button id="btnMark">Mark</button>
+    </div>
+    <p class="muted small">Hub on USB in offline mode (no Wi-Fi). Close the Arduino Serial Monitor first: only one program can use the port. Sessions are kept on each node's flash and upload later on Wi-Fi.</p>
+  </section>
+
+  <section class="card">
+    <h2>Live steps</h2>
+    <div class="feet">
+      <div class="foot" id="footL"><b>Left</b><div class="big" id="countL">0</div><div class="small" id="statsL"></div></div>
+      <div class="foot" id="footR"><b>Right</b><div class="big" id="countR">0</div><div class="small" id="statsR"></div></div>
+    </div>
+    <p class="muted small">Latency = FSR contact → hub receive (shin detection + ESP-NOW), measured on the hub clock.</p>
+  </section>
+
+  <section class="card">
+    <h2>Step-detection test</h2>
+    <select id="testSel"></select>
+    <p id="testHint" class="muted"></p>
+    <div class="row"><button id="btnTestStart" class="primary">Start test</button><button id="btnTestStop" class="warn" disabled>Stop</button><span id="testTimer" class="muted"></span></div>
+    <div id="testResult" hidden>
+      <p>Detected: left <b id="detL">0</b>, right <b id="detR">0</b>. True counts (your count or the video):</p>
+      <div class="row"><label>True L <input id="trueL" type="number" min="0"></label><label>True R <input id="trueR" type="number" min="0"></label></div>
+      <input id="testNote" type="text" placeholder="note (shoes, surface, video file…)">
+      <div class="row"><button id="btnTestSave" class="primary">Save result</button></div>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>Saved tests</h2>
+    <div id="tests"></div>
+    <div class="row">
+      <button id="btnCsvTests">Download results CSV</button>
+      <button id="btnCsvRaw">Download raw steps CSV</button>
+      <button id="btnCsvLive">Download battery/link log CSV</button>
+      <button id="btnClearTests" class="warn">Clear saved tests</button>
+    </div>
+  </section>
+
+  <section class="card wide">
+    <h2>Calibration protocols</h2>
+    <select id="calProtocol"></select>
+    <p id="calIntro" class="muted"></p>
+    <div id="calSteps"></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Serial log</h2>
+    <pre id="log"></pre>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const ROLES = [{ key: "hub", name: "Pelvis hub" }, { key: "shinL", name: "Left shin" }, { key: "shinR", name: "Right shin" }];
+let live = null, writer = null, port = null;
+let steps = [], test = null;
+let tests = JSON.parse(localStorage.getItem("strideStepTests") || "[]");
+const liveLog = [];
+
+// ------------------------------------------------ serial
+$("btnConnect").onclick = async () => {
+  if (!("serial" in navigator)) { alert("Web Serial needs Chrome or Edge on a computer."); return; }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    writer = port.writable.getWriter();
+    $("conn").textContent = "connected"; $("conn").className = "ok small";
+    readLoop();
+    setTimeout(() => send(`time ${Date.now()}`), 800);   // hub clock = laptop clock (sessions get real UTC)
+  } catch (e) { alert(e.message); }
+};
+async function readLoop() {
+  const dec = new TextDecoderStream();
+  port.readable.pipeTo(dec.writable).catch(() => {});
+  const reader = dec.readable.getReader();
+  let buf = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (line) onLine(line); }
+    }
+  } catch (e) { log("read error: " + e.message); }
+  $("conn").textContent = "disconnected"; $("conn").className = "bad small";
+}
+async function send(text) {
+  if (!writer) { alert("Connect the hub first."); return; }
+  await writer.write(new TextEncoder().encode(text + "\n"));
+  log("> " + text);
+}
+const logLines = [];
+function log(t) { logLines.push(t); if (logLines.length > 300) logLines.shift(); const el = $("log"); el.textContent = logLines.join("\n"); el.scrollTop = el.scrollHeight; }
+
+function onLine(line) {
+  if (line.startsWith("LIVE ")) {
+    try {
+      live = JSON.parse(line.slice(5)); renderNodes();
+      const row = { pc: Date.now() };
+      for (const k of ["hub", "shinL", "shinR"]) { const n = live[k] || {}; for (const f of ["battMv", "rssi", "ageMs", "drops", "samples", "flashFreeKb", "state"]) row[`${k}_${f}`] = n[f] ?? ""; }
+      liveLog.push(row); if (liveLog.length > 20000) liveLog.shift();
+    } catch (e) {}
+    return;
+  }
+  if (line.startsWith("STEP,")) { onStep(line); return; }
+  log(line);
+}
+
+// ------------------------------------------------ nodes
+function renderNodes() {
+  $("nodes").innerHTML = ROLES.map(({ key, name }) => {
+    const n = live?.[key];
+    if (!n) return `<div class="node"><b class="name"><span class="dot off"></span>${name}</b><span class="muted">not linked</span></div>`;
+    const on = key === "hub" || n.ageMs < 5000;
+    return `<div class="node"><b class="name"><span class="dot ${on ? "on" : "off"}"></span>${name}</b>` +
+      `${n.state} · ${(n.battMv / 1000).toFixed(2)} V<br>` +
+      (n.hasFsr ? `FSR ${n.fsrMin ?? "?"}–${n.fsrRaw} (thr ${n.thrOn ?? "?"}/${n.thrOff ?? "?"}) ${n.contact ? "● contact" : "○ air"} · ${n.contacts} steps<br>` : "") +
+      (n.hasMag ? `|B| ${n.bmagUt} µT ${n.magOk ? "" : "(mag error)"}<br>` : "") +
+      `IMU ${n.imuOk ? "ok" : "ERROR"} · ${(n.amaxMg / 1000).toFixed(1)} g · ${n.gmaxDps}°/s<br>` +
+      `samples ${n.samples} · drops ${n.drops}<br>flash ${(n.flashFreeKb / 1024).toFixed(1)} MB free` +
+      (key !== "hub" ? `<br>link ${n.rssi} dBm · ${n.ageMs} ms ago` : ` · ch ${live.channel}`) +
+      (n.session ? `<br><span class="small">session ${n.session}</span>` : "") + `</div>`;
+  }).join("");
+}
+for (const b of document.querySelectorAll("[data-cmd]")) b.onclick = () => send(b.dataset.cmd === "new_session" ? `new_session ${Date.now()}` : b.dataset.cmd);
+$("btnMark").onclick = () => { const t = $("markText").value.trim().replace(/\s+/g, "_").slice(0, 23); if (t) send("mark " + t); };
+
+// ------------------------------------------------ steps
+function onStep(line) {
+  const f = line.split(",");
+  const r = { leg: f[1], seq: +f[2], icUs: +f[3], rxUs: +f[4], lagMs: +f[5], stanceMs: +f[6], strideMs: +f[7], peak: +f[8],
+    thrOn: +f[9], thrOff: +f[10], contacts: +f[11], rssi: +f[12], pc: Date.now() };
+  r.latMs = (r.rxUs - r.icUs) / 1000;
+  steps.push(r); if (steps.length > 20000) steps.splice(0, 5000);
+  if (test && !test.t1) test.rows.push(r);
+  const el = $("foot" + r.leg); el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit");
+  renderSteps();
+}
+const median = (a) => { const b = a.filter(Number.isFinite).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : null; };
+const q = (a, p) => { const b = a.filter(Number.isFinite).sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.floor(p * b.length))] : null; };
+const f0 = (x, d = 0) => (x === null || !Number.isFinite(x) ? "–" : x.toFixed(d));
+function stats(rows, leg) {
+  const R = rows.filter((r) => r.leg === leg);
+  let lost = 0;
+  for (let i = 1; i < R.length; i++) { const g = R[i].seq - R[i - 1].seq - 1; if (g > 0 && g < 50) lost += g; }
+  const st = median(R.map((r) => r.strideMs).filter((x) => x > 250 && x < 3000));
+  return { n: R.length, lost, lossPct: R.length + lost ? 100 * lost / (R.length + lost) : 0, cadence: st ? 120000 / st : null,
+    stanceMs: median(R.map((r) => r.stanceMs).filter((x) => x > 50 && x < 2000)), peak: median(R.map((r) => r.peak)),
+    thrOn: R.length ? R[R.length - 1].thrOn : null, thrOff: R.length ? R[R.length - 1].thrOff : null,
+    latMed: median(R.map((r) => r.latMs)), latP95: q(R.map((r) => r.latMs), 0.95), rssi: median(R.map((r) => r.rssi)) };
+}
+function renderSteps() {
+  const rows = test && !test.t1 ? test.rows : steps.slice(-60);
+  for (const leg of ["L", "R"]) {
+    const s = stats(rows, leg);
+    $("count" + leg).textContent = test && !test.t1 ? s.n : stats(steps, leg).n;
+    $("stats" + leg).innerHTML = `cadence <b>${f0(s.cadence)}</b> spm · stance <b>${f0(s.stanceMs)}</b> ms<br>peak ${f0(s.peak)} · thr ${f0(s.thrOn)}/${f0(s.thrOff)}<br>` +
+      `latency ${f0(s.latMed, 1)} ms (p95 ${f0(s.latP95, 1)}) · lost ${s.lost} (${f0(s.lossPct, 1)}%) · ${f0(s.rssi)} dBm`;
+  }
+}
+
+const TESTS = [
+  { id: "still", name: "Stand still, 30 s", secs: 30, target: 0, hint: "Stand still, normal posture, small natural sway. Every detected step is a false positive." },
+  { id: "shift", name: "Weight shifts, 30 s", secs: 30, target: 0, hint: "Feet planted, rock left-right and heel-toe; heels never leave the floor. Every detection is a false positive." },
+  { id: "walk", name: "Walk 20 steps per foot", secs: 0, target: 20, hint: "Walk normally and count 40 steps (20 per foot), then Stop." },
+  { id: "slow", name: "Slow walk 20 per foot", secs: 0, target: 20, hint: "Very slow, short steps (hardest case for the threshold). Count 40 steps." },
+  { id: "jog", name: "Jog on the spot, 30 s", secs: 30, target: null, hint: "Film at 240 fps (or count aloud); enter the true counts after." },
+  { id: "run", name: "Run on the spot fast, 20 s", secs: 20, target: null, hint: "High cadence, light contacts. Film and count after." },
+  { id: "stairs", name: "Stairs up and down", secs: 0, target: null, hint: "One flight up and down. Count steps per foot." },
+];
+$("testSel").innerHTML = TESTS.map((t) => `<option value="${t.id}">${t.name}</option>`).join("");
+const hint = () => { $("testHint").textContent = TESTS.find((t) => t.id === $("testSel").value).hint; };
+$("testSel").onchange = hint; hint();
+$("btnTestStart").onclick = () => {
+  const def = TESTS.find((t) => t.id === $("testSel").value);
+  test = { def, t0: Date.now(), t1: null, rows: [] };
+  $("testResult").hidden = true; $("btnTestStart").disabled = true; $("btnTestStop").disabled = false;
+  if (live?.hub?.session) send(`mark st_${def.id}_start`);
+  test.timer = setInterval(() => {
+    const el = (Date.now() - test.t0) / 1000;
+    $("testTimer").textContent = def.secs ? `${Math.max(0, def.secs - el).toFixed(0)} s left` : `${el.toFixed(0)} s`;
+    if (def.secs && el >= def.secs) stopTest();
+  }, 250);
+  renderSteps();
+};
+$("btnTestStop").onclick = () => stopTest();
+function stopTest() {
+  if (!test || test.t1) return;
+  clearInterval(test.timer);
+  $("btnTestStart").disabled = false; $("btnTestStop").disabled = true;
+  if (live?.hub?.session) send(`mark st_${test.def.id}_end`);
+  setTimeout(() => {               // contacts already in flight still count
+    test.t1 = Date.now();
+    $("detL").textContent = stats(test.rows, "L").n; $("detR").textContent = stats(test.rows, "R").n;
+    $("trueL").value = test.def.target ?? ""; $("trueR").value = test.def.target ?? "";
+    $("testResult").hidden = false; $("testTimer").textContent = "done";
+    renderSteps();
+  }, 500);
+}
+$("btnTestSave").onclick = () => {
+  if (!test?.t1) return;
+  const L = stats(test.rows, "L"), R = stats(test.rows, "R");
+  const num = (v) => (v === "" ? null : Number(v));
+  tests.push({ test: test.def.id, name: test.def.name, t0: test.t0, t1: test.t1, session: live?.hub?.session || "",
+    trueL: num($("trueL").value), trueR: num($("trueR").value), detL: L.n, detR: R.n, lostL: L.lost, lostR: R.lost,
+    cadL: L.cadence, cadR: R.cadence, stanceL: L.stanceMs, stanceR: R.stanceMs,
+    latMed: median(test.rows.map((r) => r.latMs)), latP95: q(test.rows.map((r) => r.latMs), 0.95),
+    thrOnL: L.thrOn, thrOnR: R.thrOn, peakL: L.peak, peakR: R.peak, note: $("testNote").value || "",
+    rows: test.rows.map(({ leg, seq, icUs, rxUs, lagMs, stanceMs, strideMs, peak, thrOn, thrOff, contacts, rssi, latMs }) =>
+      ({ leg, seq, icUs, rxUs, lagMs, stanceMs, strideMs, peak, thrOn, thrOff, contacts, rssi, latMs })) });
+  localStorage.setItem("strideStepTests", JSON.stringify(tests));
+  $("testResult").hidden = true; $("testNote").value = "";
+  renderTests();
+};
+function renderTests() {
+  if (!tests.length) { $("tests").innerHTML = '<p class="muted">No saved tests yet.</p>'; return; }
+  let sumTrue = 0, hit = 0, fp = 0;
+  const err = (d, t) => (t === null || t === undefined ? "–" : t === 0 ? (d ? `+${d} FP` : "0") : `${(100 * (d - t) / t).toFixed(1)}%`);
+  const body = tests.slice().reverse().map((r) => {
+    for (const [d, t] of [[r.detL, r.trueL], [r.detR, r.trueR]]) {
+      if (t === null || t === undefined) continue;
+      if (t === 0) fp += d; else { sumTrue += t; hit += Math.min(d, t); fp += Math.max(0, d - t); }
+    }
+    return `<tr><td>${r.name}<br><span class="muted small">${new Date(r.t0).toLocaleTimeString()}${r.note ? " · " + r.note : ""}</span></td>` +
+      `<td>${r.trueL ?? "?"}/${r.trueR ?? "?"}</td><td>${r.detL}/${r.detR}</td><td>${err(r.detL, r.trueL)} / ${err(r.detR, r.trueR)}</td>` +
+      `<td>${f0(r.cadL)}/${f0(r.cadR)}</td><td>${f0(r.stanceL)}/${f0(r.stanceR)}</td><td>${f0(r.latMed, 1)} (${f0(r.latP95, 1)})</td><td>${r.lostL + r.lostR}</td></tr>`;
+  }).join("");
+  $("tests").innerHTML = `<p>Detection rate <b>${sumTrue ? (100 * hit / sumTrue).toFixed(1) : "–"}%</b> of ${sumTrue} true steps · <b>${fp}</b> extra (false-positive) detections</p>` +
+    `<table><tr><th>Test</th><th>True L/R</th><th>Detected L/R</th><th>Count error</th><th>Cadence</th><th>Stance ms</th><th>Latency med (p95) ms</th><th>Lost</th></tr>${body}</table>`;
+}
+renderTests();
+function download(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" })); a.download = name; a.click(); }
+const csv = (cols, rows) => [cols.join(",")].concat(rows.map((r) => cols.map((c) => JSON.stringify(r[c] ?? "")).join(","))).join("\n");
+$("btnCsvTests").onclick = () => download("step_tests.csv", csv(["test", "name", "t0", "t1", "session", "trueL", "trueR", "detL", "detR", "lostL", "lostR", "cadL", "cadR",
+  "stanceL", "stanceR", "latMed", "latP95", "thrOnL", "thrOnR", "peakL", "peakR", "note"], tests));
+$("btnCsvRaw").onclick = () => {
+  const rows = tests.flatMap((t, i) => (t.rows || []).map((r) => ({ test: t.test, run: i + 1, ...r })));
+  download("step_tests_raw.csv", csv(["test", "run", "leg", "seq", "icUs", "rxUs", "lagMs", "latMs", "stanceMs", "strideMs", "peak", "thrOn", "thrOff", "contacts", "rssi"], rows));
+};
+$("btnCsvLive").onclick = () => { if (liveLog.length) download("live_log.csv", csv(Object.keys(liveLog[0]), liveLog)); };
+$("btnClearTests").onclick = () => { if (confirm("Delete all saved tests from this browser? Download the CSVs first.")) { tests = []; localStorage.removeItem("strideStepTests"); renderTests(); } };
+
+// ------------------------------------------------ calibration protocols (same marks as the web app)
+const any = () => true;
+const allStill = (L) => ROLES.every(({ key }) => !L[key] || (L[key].gmaxDps ?? 999) < 15);
+const PROTOCOLS = {
+  strapped: {
+    name: "Strapped (before every run)",
+    intro: "Do these after <b>New session</b>, with all three nodes strapped on. Each step is marked in every node's log.",
+    steps: [
+      { id: "still", title: "Stand still", secs: 10, how: "Feet hip-width apart, arms relaxed, look ahead. Gyro bias + gravity direction (sensor-to-segment alignment) for every node.",
+        check: (L) => ROLES.every(({ key }) => (L[key]?.gmaxDps ?? 999) < 30), checkText: "all nodes below 30°/s" },
+      { id: "feet_together", title: "Feet together", secs: 5, how: "Inner ankles touching. Magnet reference at minimum step width.",
+        check: (L) => (L.shinR?.bmagUt ?? 0) > 0, checkText: "|B| recorded on the right shin" },
+      { id: "feet_30cm", title: "Feet 30 cm apart", secs: 5, how: "Insides of the feet on tape marks 30 cm apart. Second magnet reference.",
+        check: (L) => (L.shinR?.bmagUt ?? 0) > 0, checkText: "|B| recorded (should be lower than feet together)" },
+      { id: "lift_left", title: "Lift left foot", secs: 5, how: "Stand on the right foot, left foot off the floor.",
+        check: (L) => L.shinL && L.shinR && !L.shinL.contact && L.shinR.contact, checkText: "left FSR off, right FSR on" },
+      { id: "lift_right", title: "Lift right foot", secs: 5, how: "Stand on the left foot, right foot off the floor.",
+        check: (L) => L.shinL && L.shinR && L.shinL.contact && !L.shinR.contact, checkText: "right FSR off, left FSR on" },
+      { id: "hops", title: "3 hops", secs: 6, how: "Three two-footed hops in place. Impact spikes on all three nodes give a sync check.",
+        check: (L) => ROLES.every(({ key }) => (L[key]?.amaxMg ?? 0) > 2500), checkText: "all nodes saw > 2.5 g" },
+    ],
+  },
+  body: {
+    name: "Body check: FSR + IMUs + magnet (strapped, shoes on)",
+    intro: "All three nodes strapped on, shoes laced as for running. <b>New session</b> first. Checks every sensor in the body configuration: FSR preload and unloading per foot, where each FSR sits (heel or forefoot), magnet |B| at known ankle gaps, shank swing direction, and a counted march.",
+    steps: [
+      { id: "body_stand", title: "Stand still, both feet", secs: 10, how: "Feet hip-width, weight even, look ahead. FSR preload baseline + gravity direction (mounting alignment) for every node.", check: allStill, checkText: "all nodes still" },
+      { id: "body_lift_l", title: "Lift left foot", secs: 6, how: "Stand on the right foot, left foot clear of the floor. Left FSR should DROP to its swing level.", check: (L) => L.shinL && !L.shinL.contact, checkText: "left shows air" },
+      { id: "body_lift_r", title: "Lift right foot", secs: 6, how: "Stand on the left foot, right foot clear. Right FSR should drop.", check: (L) => L.shinR && !L.shinR.contact, checkText: "right shows air" },
+      { id: "body_toes", title: "Up on toes", secs: 5, how: "Both heels off the floor, weight on forefoot. A heel-placed FSR drops; a forefoot one rises.", check: any, checkText: "logged" },
+      { id: "body_heels", title: "Back on heels", secs: 5, how: "Toes lifted, weight on heels. The opposite of the last step.", check: any, checkText: "logged" },
+      ...[0, 10, 20, 30].map((d) => ({ id: "body_ft" + d, title: d ? `Inner ankles ${d} cm apart` : "Inner ankles touching", secs: 5,
+        how: d ? `Ruler on the floor: inner ankle bones ${d} cm apart, feet parallel. Magnet |B| at a known gap, in the worn position.` : "Feet together, inner ankles touching. Smallest gap.",
+        check: (L) => (L.shinR?.bmagUt ?? 0) > 0, checkText: "|B| live on the right shin" })),
+      { id: "body_swing_l", title: "Left leg swings", secs: 8, how: "Stand on the right leg, hold something; swing the left leg forward and back 5 times. Fixes the shank's swing axis and sign.", check: any, checkText: "logged" },
+      { id: "body_swing_r", title: "Right leg swings", secs: 8, how: "Stand on the left leg; swing the right leg forward and back 5 times.", check: any, checkText: "logged" },
+      { id: "body_hops", title: "3 hops", secs: 6, how: "Three two-footed hops in place. Shared impacts on all three nodes = time-sync check on the body.", check: (L) => ROLES.every(({ key }) => (L[key]?.amaxMg ?? 0) > 2500), checkText: "all nodes saw > 2.5 g" },
+      { id: "body_march", title: "March: 10 steps per foot", secs: 15, how: "March on the spot and count exactly 10 lifts of each foot. FSR detection check with a known count.", check: any, checkText: "logged" },
+    ],
+  },
+  imu: {
+    name: "Bench A: IMUs (all nodes taped to one box)",
+    intro: "Tape all three nodes firmly to one rigid box (a shoebox or a thick book) so they move as one. <b>New session</b> first. " +
+      "Faces 1–6: put the box down on each of its six faces in turn on a flat table (any order, each face once). Don't touch it while counting.",
+    steps: [
+      { id: "b_still", title: "Still, 30 s", secs: 30, how: "Box flat on the table, nobody touching the table. Gyro bias, accel/gyro noise, Allan-style stability.", check: allStill, checkText: "all nodes < 15°/s" },
+      ...[1, 2, 3, 4, 5, 6].map((k) => ({ id: "b_face" + k, title: `Face ${k} down`, secs: 8,
+        how: `Box resting on face ${k}. 6-position accelerometer calibration: each axis sees +1 g and −1 g once.`, check: allStill, checkText: "still" })),
+      ...[0, 10, 20, 30, 45].map((d) => ({ id: "b_tilt" + d, title: `Tilt ${d}°`, secs: 8,
+        how: d === 0 ? "Box flat on a board (a big book). This is the 0° reference." :
+          `Raise one end of the board until the iPhone Measure app (Level) on the board reads ${d}°. Static tilt-angle accuracy.`,
+        check: allStill, checkText: "still" })),
+      { id: "b_turn", title: "4 × 90° turns", secs: 20, how: "Box flat, one edge against a straight edge (book/wall). Rotate 90° on the table, re-seat against the edge, four times = 360°. Gyro scale check (integrated angle vs 360°).",
+        check: any, checkText: "logged" },
+      { id: "b_taps", title: "20 sharp taps", secs: 30, how: "Lift the box ~2 cm and drop it, or rap it hard with a knuckle, ~1 per second. Every impact is seen by all three IMUs at the same instant → inter-node time-sync error.",
+        check: (L) => ROLES.every(({ key }) => !L[key] || (L[key].amaxMg ?? 0) > 1500), checkText: "all nodes saw > 1.5 g" },
+    ],
+  },
+  mag: {
+    name: "Bench B: magnet (right shin + magnet + ruler)",
+    intro: "<b>New session</b> first. Right shin node flat on the table with a ruler running sideways from it, along the axis the left shin will sit on when running. " +
+      "Distances are from the magnetometer chip to the magnet's centre. Keep the magnet's orientation the same as on the strap.",
+    steps: [
+      { id: "m_far", title: "Magnet away (>1.5 m)", secs: 10, how: "Magnet in another room or >1.5 m away. Earth-field baseline.", check: any, checkText: "logged" },
+      { id: "m_rotate", title: "Rotate node, magnet away", secs: 40, how: "Pick up the right shin node and slowly rotate it through every orientation (figure-8s, all faces up). Hard/soft-iron calibration.", check: any, checkText: "logged" },
+      ...[4, 6, 8, 10, 12, 15, 18, 22, 26, 30, 35, 40].map((d) => ({ id: "m_d" + d, title: `Magnet at ${d} cm`, secs: 6,
+        how: `Magnet centre ${d} cm from the chip along the ruler. |B| vs distance → dipole fit → step-width model.`, check: (L) => (L.shinR?.bmagUt ?? 0) > 0, checkText: "|B| live" })),
+      ...[-20, 20].map((a) => ({ id: "m_ang" + (a < 0 ? "m" : "p") + Math.abs(a), title: `15 cm, magnet turned ${a}°`, secs: 6,
+        how: `Magnet at 15 cm but rotated ${a}° about the vertical. Orientation sensitivity (shin rotation during stance).`, check: any, checkText: "logged" })),
+      { id: "m_axial", title: "15 cm, 5 cm forward", secs: 6, how: "Magnet at 15 cm sideways but 5 cm further forward along the shin. Fore-aft offset sensitivity (legs pass each other while running).", check: any, checkText: "logged" },
+    ],
+  },
+  video: {
+    name: "Video: contact timing (strapped, filmed at 240 fps)",
+    intro: "All nodes strapped on, <b>New session</b> first. iPhone on the floor 2–3 m to the side, Slo-mo 240 fps, both feet in frame, well lit. " +
+      "Start filming before step 1 and stop after the last step: one clip.",
+    steps: [
+      { id: "v_stomp1", title: "3 stomps (sync)", secs: 6, how: "Three hard flat-footed stomps with the right foot. Sharp in the video and the IMU → aligns video time to sensor time.", check: any, checkText: "logged" },
+      { id: "v_walk", title: "Walk on the spot", secs: 20, how: "Walk on the spot, normal height. FSR contact on/off vs video frames.", check: any, checkText: "logged" },
+      { id: "v_jog", title: "Jog on the spot", secs: 20, how: "Jog on the spot. Faster contacts, shorter stance.", check: any, checkText: "logged" },
+      { id: "v_run", title: "Run past camera", secs: 30, how: "Run back and forth through the frame (5 m each way). Real heel/forefoot strikes for FSR-vs-video and IMU-vs-video contact error.", check: any, checkText: "logged" },
+      { id: "v_stomp2", title: "3 stomps (sync)", secs: 6, how: "Three hard stomps again. Two sync points → also checks video vs sensor clock drift.", check: any, checkText: "logged" },
+    ],
+  },
+};
+let protocol = "strapped", calRunning = false;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function renderCal() {
+  const P = PROTOCOLS[protocol];
+  $("calIntro").innerHTML = P.intro;
+  $("calSteps").innerHTML = P.steps.map((s, i) => `<div class="step" id="st-${s.id}"><div><b>${i + 1}. ${s.title}</b><br><span class="muted small">${s.how}</span><br><span class="small" id="chk-${s.id}">Check: ${s.checkText}</span></div>` +
+    `<div><span class="count" id="cnt-${s.id}"></span> <button data-step="${s.id}">Run (${s.secs} s)</button></div></div>`).join("");
+  for (const b of document.querySelectorAll("[data-step]")) b.onclick = () => runStep(P.steps.find((s) => s.id === b.dataset.step));
+}
+$("calProtocol").innerHTML = Object.entries(PROTOCOLS).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join("");
+$("calProtocol").onchange = (e) => { if (!calRunning) { protocol = e.target.value; renderCal(); } else e.target.value = protocol; };
+async function runStep(s) {
+  if (calRunning) return;
+  if (!live?.hub?.session) { alert("Press New session first."); return; }
+  calRunning = true;
+  const cnt = $("cnt-" + s.id);
+  for (let k = 3; k > 0; k--) { cnt.textContent = k; await sleep(1000); }
+  await send(`mark cal_${s.id}_start`);
+  let passed = false;
+  for (let k = s.secs; k > 0; k--) { cnt.textContent = k; await sleep(1000); if (live && s.check(live)) passed = true; }
+  await send(`mark cal_${s.id}_end`);
+  cnt.textContent = passed ? "✓" : "–";
+  $("chk-" + s.id).innerHTML = passed ? `<span class="ok">Done: ${s.checkText}</span>` : `<span class="bad">Not confirmed live (${s.checkText}); marks logged, repeat if unsure.</span>`;
+  $("st-" + s.id).classList.add("done");
+  calRunning = false;
+}
+renderCal();
+</script>
+</body>
+</html>

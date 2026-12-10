@@ -1,0 +1,69 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "live": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      ".write": "auth != null && auth.token.email === 'hub@stride.example'"
+    },
+    "control": {
+      "cmd": {
+        ".read": "auth != null && (auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2' || auth.token.email === 'hub@stride.example')",
+        ".write": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'"
+      },
+      "ack": {
+        ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+        ".write": "auth != null && auth.token.email === 'hub@stride.example'"
+      }
+    },
+    "uploads": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      "$sid": {
+        "expected": {
+          ".write": "auth != null && auth.token.email === 'hub@stride.example'"
+        },
+        "$role": {
+          ".write": "auth != null && auth.token.email === $role.toLowerCase() + '@stride.example'"
+        }
+      }
+    },
+    "stepstream": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      ".write": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      "$k": {
+        ".write": "auth != null && auth.token.email === 'hub@stride.example'"
+      }
+    },
+    "steptests": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      ".write": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'"
+    },
+    "phonemarks": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      ".write": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'"
+    },
+    "runs": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      ".write": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'"
+    },
+    "profile": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      ".write": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'"
+    },
+    "raw": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      "$sid": {
+        "$role": {
+          ".write": "auth != null && auth.token.email === $role.toLowerCase() + '@stride.example'"
+        }
+      }
+    },
+    "server": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'"
+    },
+    "pose": {
+      ".read": "auth != null && auth.uid === '5Ha339OpuSViYULYSF0beG3og2X2'",
+      ".write": "auth != null && auth.token.email === 'hub@stride.example'"
+    }
+  }
+}

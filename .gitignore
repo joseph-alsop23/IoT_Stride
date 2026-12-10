@@ -1,0 +1,34 @@
+# secrets and credentials
+firmware/**/secrets.h
+tools/service-account.json
+tools/google_token.json
+tools/client_secret.json
+firebase/functions/.env*
+firebase/functions/.secret.local
+# build / env
+firebase/functions/venv/
+**/__pycache__/
+.firebase/
+firebase/.firebase/
+*.log
+# downloaded data (publish a curated sample separately)
+tools/data/
+tools/venv/
+.venv/
+# OS / editor / build
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+build/
+*.zip
+
+# local Python environments (any level)
+venv/
+**/venv/
+# large raw session data stays local; curated data is in data/
+tools/data/
+# Firebase CLI caches / emulator output
+firebase/functions/stride_tools/__pycache__/
+*.pyc
+firebase-debug.log

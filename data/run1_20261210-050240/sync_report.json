@@ -1,0 +1,73 @@
+{
+ "session": "20261210-050240",
+ "roles": {
+  "hub": {
+   "imu.bin": {
+    "records": 39643,
+    "blocks": 157,
+    "bad_blocks": 0,
+    "rate_hz": 104.0,
+    "gaps_over_20ms": 136,
+    "duration_s": 382.7
+   },
+   "beacons.bin": {
+    "records": 382,
+    "blocks": 3,
+    "bad_blocks": 0
+   },
+   "marks.bin": {
+    "records": 4,
+    "blocks": 1,
+    "bad_blocks": 0
+   }
+  },
+  "shinL": {
+   "beacons": {
+    "received": 373,
+    "expected": 382,
+    "reception_pct": 97.6,
+    "drift_ppm": 20.13,
+    "residual_ms_std": 1.524,
+    "residual_ms_p95": 3.166
+   },
+   "imu.bin": {
+    "records": 75263,
+    "blocks": 332,
+    "bad_blocks": 0,
+    "rate_hz": 208.0,
+    "gaps_over_20ms": 523,
+    "duration_s": 382.7
+   },
+   "fsr_edges.bin": {
+    "records": 467,
+    "blocks": 2,
+    "bad_blocks": 0
+   },
+   "beacons.bin": {
+    "records": 373,
+    "blocks": 3,
+    "bad_blocks": 0
+   },
+   "marks.bin": {
+    "records": 4,
+    "blocks": 1,
+    "bad_blocks": 0
+   }
+  },
+  "shinR": {
+   "imu.bin": {
+    "records": 7301,
+    "blocks": 42,
+    "bad_blocks": 0,
+    "rate_hz": 208.0,
+    "gaps_over_20ms": 136,
+    "duration_s": 41.1
+   },
+   "mag.bin": {
+    "records": 3650,
+    "blocks": 43,
+    "bad_blocks": 0
+   }
+  }
+ }
+}

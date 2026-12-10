@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f6f6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Stride">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <title>Stride</title>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="icon.svg" alt="" width="26" height="26"><span>Stride</span></div>
+    <div class="row">
+      <button id="hubBadge" class="badge off" title="Sensors">sensors offline</button>
+      <button id="btnSettings" class="iconbtn" aria-label="Settings" hidden>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= sign-in ================= -->
+    <section id="view-login" class="view">
+      <div class="card center">
+        <div class="hero"><img src="img/shinL.webp" alt=""><img class="hub" src="img/hub.webp" alt=""><img src="img/shinR.webp" alt=""></div>
+        <h1>Stride</h1>
+        <p class="muted">Running form from three small sensors: how you land, how your hips hold, how wide you step, and how that changes with fatigue, sleep and weather.</p>
+        <button id="btnLogin" class="primary big">Sign in with Google</button>
+        <p id="loginErr" class="err"></p>
+      </div>
+    </section>
+
+    <!-- ================= home ================= -->
+    <section id="view-home" class="view" hidden>
+      <div class="hello"><h1 id="helloLine">Hello</h1><p id="helloSub" class="muted"></p></div>
+      <div id="homeSensors" class="chips"></div>
+      <div class="card row" id="syncBar" style="justify-content:space-between;padding:14px 18px">
+        <span><b>Sync</b><br><span id="syncInfo" class="muted small">–</span></span>
+        <button id="btnSync" class="primary">Sync now</button>
+      </div>
+      <div id="homeLast"></div>
+      <div id="homeContext"></div>
+      <div id="homeSync"></div>
+      <button id="btnHomeRun" class="primary big block">Start a run</button>
+      <div id="homePending"></div>
+    </section>
+
+    <!-- ================= run (live) ================= -->
+    <section id="view-run" class="view" hidden>
+      <div id="runFlow"></div>
+    </section>
+
+    <!-- ================= history ================= -->
+    <section id="view-history" class="view" hidden>
+      <h1>Runs</h1>
+      <div id="historyList"></div>
+    </section>
+
+    <!-- ================= one run ================= -->
+    <section id="view-detail" class="view" hidden>
+      <button id="btnBack" class="link">‹ Runs</button>
+      <div id="detail"></div>
+    </section>
+
+    <!-- ================= trends ================= -->
+    <section id="view-trends" class="view" hidden>
+      <h1>Trends</h1>
+      <div id="trends"></div>
+    </section>
+
+    <!-- ================= lab (testing + engineering) ================= -->
+    <section id="view-lab" class="view" hidden>
+      <div class="seg" id="labSeg">
+        <button data-lab="devices" class="on">Devices</button>
+        <button data-lab="live">Live</button>
+        <button data-lab="steps">Steps</button>
+        <button data-lab="cal">Calibrate</button>
+        <button data-lab="data">Data</button>
+      </div>
+
+      <div id="lab-devices" class="labpane">
+        <div id="netBar" class="netbar"></div>
+        <div id="labBase"></div>
+        <div id="nodeCards" class="cards"></div>
+        <div class="card">
+          <h2>Session commands</h2>
+          <div class="row wrap" style="margin-bottom:6px"><button data-cmd="calibrate">Calibrate base</button></div>
+          <p id="sessionLine" class="muted">No session open.</p>
+          <div class="row wrap">
+            <button data-cmd="new_session" class="primary">New session</button>
+            <button data-cmd="start">Start run</button>
+            <button data-cmd="stop" class="warn">Stop</button>
+            <button data-cmd="upload">Sync</button>
+          </div>
+          <p class="muted small">New session needs the hub online. Start, Stop and calibration steps are also time-stamped on this phone, so they count when the hub is out of Wi-Fi range.</p>
+          <div id="cmdLog" class="log"></div>
+        </div>
+      </div>
+
+      <div id="lab-live" class="labpane" hidden>
+        <div class="card">
+          <h2 class="flex">Live body model <span id="poseState" class="pill">waiting</span></h2>
+          <p class="muted small">Pelvis and shank angles from each IMU relative to its calibrated base, about 4 updates a second. Thighs are inferred (dashed). Feet turn black on FSR contact; the dashed line is the magnet link.</p>
+          <canvas id="poseCanvas" class="posecv"></canvas>
+          <div class="row wrap" style="margin-top:8px">
+            <button id="pvIso" class="secondary">3D</button><button id="pvFront" class="secondary">Front</button><button id="pvSide" class="secondary">Side</button>
+            <button id="pvCal" class="primary">Calibrate</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Sensors, live</h2>
+          <div id="poseTable"></div>
+          <details><summary class="muted small">Axis directions (flip if a segment moves the wrong way)</summary><div id="poseFlips" class="row wrap" style="margin-top:8px"></div></details>
+        </div>
+      </div>
+
+      <div id="lab-steps" class="labpane" hidden>
+        <div class="card">
+          <h2>Live steps</h2>
+          <div class="feet">
+            <div class="foot" id="footL"><div class="lab">Left</div><div class="big" id="countL">0</div><div class="small" id="statsL"></div></div>
+            <div class="foot" id="footR"><div class="lab">Right</div><div class="big" id="countR">0</div><div class="small" id="statsR"></div></div>
+          </div>
+          <table class="tbl" id="stepLatency"></table>
+          <p id="stepNote" class="muted small">Each heel contact detected by an FSR is sent shin → hub (ESP-NOW) → Firebase → here. Counts reset when a test starts.</p>
+        </div>
+        <div class="card">
+          <h2>Step-detection test</h2>
+          <select id="stepTestSel" class="select"></select>
+          <p id="stepTestHint" class="muted"></p>
+          <div class="row wrap">
+            <button id="btnStepStart" class="primary">Start test</button>
+            <button id="btnStepStop" class="warn" disabled>Stop</button>
+            <span id="stepTimer" class="muted"></span>
+          </div>
+          <div id="stepResult" hidden>
+            <p>Detected: left <b id="detL">0</b>, right <b id="detR">0</b>. Enter the true counts (your count or the video):</p>
+            <div class="row wrap">
+              <label>True left <input id="trueL" type="number" min="0" class="num"></label>
+              <label>True right <input id="trueR" type="number" min="0" class="num"></label>
+            </div>
+            <input id="stepNoteIn" class="select" placeholder="note (shoes, surface, video file…)">
+            <button id="btnStepSave" class="primary">Save result</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Saved tests</h2>
+          <div id="stepTests"></div>
+          <div class="row wrap">
+            <button id="btnStepCsvTests">Download results CSV</button>
+            <button id="btnStepCsvRaw">Download raw steps CSV</button>
+            <button id="btnStepClear" class="warn">Clear raw stream</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="lab-cal" class="labpane" hidden>
+        <div class="card">
+          <h2>Calibration protocols</h2>
+          <select id="calProtocol" class="select"></select>
+          <p id="calIntro" class="muted"></p>
+          <div id="calLive" class="calLive"></div>
+        </div>
+        <div id="calSteps"></div>
+      </div>
+
+      <div id="lab-data" class="labpane" hidden>
+        <div class="card">
+          <h2>Import an analysed run</h2>
+          <p class="muted small">Normally automatic: the sensors upload on home Wi-Fi and <code>tools/stride_server.py</code> publishes the report.
+            For a run analysed by hand (<code>tools/publish_run.py</code>), pick its <code>run.json</code> here.</p>
+          <input id="fileRun" type="file" accept=".json,application/json" multiple>
+          <p id="importMsg" class="muted small"></p>
+        </div>
+        <div class="card">
+          <h2>Phone marks</h2>
+          <p class="muted small">Every Start, Stop and calibration step is stamped with this phone's clock. The analysis uses these when the hub missed a command.</p>
+          <div class="row wrap"><button id="btnMarksCsv">Download phone marks CSV</button><span id="markCount" class="muted small"></span></div>
+        </div>
+        <div class="card">
+          <h2>Analysed runs in the cloud</h2>
+          <div id="runAdmin"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= settings ================= -->
+    <section id="view-settings" class="view" hidden>
+      <h1>Settings</h1>
+      <div class="card">
+        <h2>Account</h2>
+        <p>Signed in as <b id="userEmail"></b></p>
+        <details><summary class="muted small">Developer: account UID</summary>
+          <div class="row"><code id="userUid" class="uid"></code><button id="btnCopyUid">Copy</button></div>
+        </details>
+        <button id="btnLogout">Sign out</button>
+      </div>
+      <div class="card">
+        <h2>Targets</h2>
+        <p class="muted small">Used for the colours on each run. Defaults come from running research; change them with your coach or physio.</p>
+        <div class="kv form">
+          <label for="tCad">Cadence target (spm)</label><input id="tCad" type="number" class="num" min="140" max="200">
+          <label for="tDrop">Pelvic drop: watch above (°)</label><input id="tDrop" type="number" class="num" step="0.5">
+          <label for="tWidth">Step width: watch below (cm)</label><input id="tWidth" type="number" class="num" step="0.5">
+          <label for="tSym">Left/right difference: watch above (%)</label><input id="tSym" type="number" class="num" step="1">
+        </div>
+        <button id="btnTargets" class="primary">Save targets</button> <span id="targetsMsg" class="muted small"></span>
+      </div>
+      <div class="card">
+        <h2>Google Health</h2>
+        <p class="small">Sleep, HRV, resting heart rate and the run's GPS route come from <b>Google Health</b> (Fitbit), weather from <b>Open-Meteo</b>.
+          The cloud pulls them for each synced run and adds them to its report.</p>
+        <button id="btnGoogle" class="primary">Connect Google Health</button>
+        <p id="ctxStatus" class="muted small"></p>
+      </div>
+      <div class="card">
+        <h2>Your data</h2>
+        <p class="small">Raw sensor data stays on the sensors until you sync it to your own laptop over USB. Only run summaries (about 10 KB each), live sensor status and step events are stored in your Firebase project (Realtime Database, europe-west1), readable only by your account.</p>
+        <button id="btnExport">Download all my run summaries (JSON)</button>
+      </div>
+      <div class="card">
+        <h2>About</h2>
+        <p class="small muted">Stride v1.0 · DESE71003 Sensing &amp; IoT · pelvis hub + two shin nodes (ESP32-S3, LSM6DS3, FSR, MMC5603 + magnet). Stride is a training aid, not a medical device.</p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabs" id="tabs" hidden>
+    <button data-view="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/></svg>Home</button>
+    <button data-view="run"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg>Run</button>
+    <button data-view="history"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Runs</button>
+    <button data-view="trends"><svg viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Trends</button>
+    <button data-view="lab"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>Lab</button>
+  </nav>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

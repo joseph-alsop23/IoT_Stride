@@ -1,0 +1,65 @@
+{
+ "contact_detection": {
+  "L": {
+   "firmware v1 (0.35/0.20)": {
+    "n": 153,
+    "stance_ms_median": 521.0,
+    "duty_median": 0.729,
+    "all": {
+     "n": 194,
+     "stance_ms": 548.5,
+     "stride_ms": 746.0,
+     "duty_factor": 0.722,
+     "stride_cv_pct": 32.4
+    }
+   },
+   "offline v2 (0.75/0.55)": {
+    "n": 161,
+    "stance_ms_median": 203.4,
+    "duty_median": 0.285,
+    "all": {
+     "n": 213,
+     "stance_ms": 208.3,
+     "stride_ms": 723.5,
+     "duty_factor": 0.289,
+     "stride_cv_pct": 36.3
+    }
+   }
+  }
+ },
+ "sync": {
+  "L": {
+   "beacons": 373,
+   "drift_ppm": -19.22,
+   "res_ms_median": 1.41,
+   "res_ms_p95": 13.82,
+   "res_ms_max": 40.61,
+   "envelope_sd_ms": 0.13,
+   "half_split_max_disagreement_ms": 0.87,
+   "rssi_dbm_median": -51.0
+  }
+ },
+ "gaps": {
+  "hub 104 Hz": {
+   "nominal_ms": 9.62,
+   "gaps": 108,
+   "gap_ms_median": 31.5,
+   "gap_ms_max": 38.8,
+   "lost_pct": 0.61,
+   "gaps_per_min": 16.9
+  },
+  "shinL 208 Hz": {
+   "nominal_ms": 4.81,
+   "gaps": 552,
+   "gap_ms_median": 36.0,
+   "gap_ms_max": 99.8,
+   "lost_pct": 5.83,
+   "gaps_per_min": 86.5
+  }
+ },
+ "run_window_hub_s": [
+  169.85,
+  420.86,
+  251.0
+ ]
+}

@@ -1,0 +1,7 @@
+firebase-admin
+numpy
+pandas
+scipy
+matplotlib
+pyserial
+requests

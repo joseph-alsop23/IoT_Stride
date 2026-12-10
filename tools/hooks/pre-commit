@@ -1,0 +1,11 @@
+#!/bin/sh
+# Blocks commits that contain secret files or real key/token values.
+bad=$(git diff --cached --name-only | grep -E '(^|/)(secrets\.h|service-account\.json|google_token\.json|client_secret.*\.json|\.env.*|\.secret\.local)$')
+if [ -n "$bad" ]; then
+  echo "pre-commit: refusing to commit secret files:"; echo "$bad"; exit 1
+fi
+# match values, not the field names used in code: private keys, Google OAuth client secrets, Google refresh tokens
+if git diff --cached -U0 | grep -E '^\+' | grep -qE 'BEGIN (RSA |EC )?PRIVATE KEY|GOCSPX-[A-Za-z0-9_-]{10,}|"refresh_token" *: *"1//'; then
+  echo "pre-commit: staged changes look like they contain a private key / OAuth secret."; exit 1
+fi
+exit 0

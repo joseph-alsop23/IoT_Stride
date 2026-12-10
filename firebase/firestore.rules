@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() { return request.auth != null && request.auth.uid == '5Ha339OpuSViYULYSF0beG3og2X2'; }
+    // Written only by Cloud Functions (Admin SDK bypasses these rules).
+    match /sessions/{sid} { allow read: if isOwner(); allow write: if false; }
+    match /daily/{day} { allow read: if isOwner(); allow write: if false; }
+    match /settings/{doc} { allow read: if isOwner(); allow write: if false; }
+    match /private/{doc} { allow read, write: if false; }   // Google refresh token lives here
+  }
+}
