@@ -1,4 +1,22 @@
-// Stride node runtime: sampling tasks, session logging, ESP-NOW protocol, hub cloud bridge, upload.
+// =====================================================================================================================
+// Stride node runtime (shared by the hub and both shins; the role comes from NodeConfig in the sketch's secrets.h)
+//
+// Tasks and data flow
+//   core 1  imuTask   woken by a hardware esp_timer at imuHz (104 Hz hub, 208 Hz shins); reads the LSM6DS3 (and the
+//                     MMC5603 at ~100 Hz on the right shin) and pushes fixed-size records into the Logger. Never blocks.
+//   core 1  fsrTask   shins only: samples the FSR at 1 kHz, adapts the contact thresholds to this foot's range every 3 s,
+//                     logs contact/lift-off edges and sends a MsgStep to the hub at every initial contact.
+//   core 0  Logger    writer task (SMLogger.cpp) appends full 4 KB blocks to LittleFS, so flash latency never reaches
+//                     the sampling tasks.
+//   core 0  cloudTask hub only: HTTPS to Firebase. Writes /live (2 s idle, 10 s running), polls /control/cmd
+//                     (1 s / 3 s), relays step events and pose packets, and starts auto-sync on home Wi-Fi.
+//   loop()            ESP-NOW receive handling, command execution, beacons (hub), linking and status (shins),
+//                     calibration completion, USB console commands.
+//
+// Body network (ESP-NOW, SMLink.cpp): the hub sends commands (acked, retried) and 1 Hz clock beacons; shins send status
+// (1 s idle, 5 s running), step events, and 10 Hz pose packets only while the app's Live view asks for them.
+// Raw sensor data never crosses the radio: it is logged on each node and uploaded after the run (uploadAll).
+// =====================================================================================================================
 #include <Preferences.h>
 #include <LittleFS.h>
 #include <sys/time.h>
@@ -76,6 +94,7 @@ static volatile bool poseOn = false; static volatile uint32_t poseUntil = 0;   /
 static volatile uint16_t poseGyroPeak = 0;
 struct PoseRow { MsgPose m; uint32_t at; bool valid; };
 static PoseRow poses[3];
+// Build a 10 Hz pose packet for the app's Live view: low-passed gravity, stored base posture, FSR, |B|, peak gyro.
 static MsgPose buildPose() {
   MsgPose m = {};
   for (int i = 0; i < 3; i++) { m.g[i] = (int16_t)lpG[i]; m.b[i] = baseOk ? (int16_t)(baseG[i] * 10000) : 0; }
@@ -83,7 +102,9 @@ static MsgPose buildPose() {
   poseGyroPeak = 0;
   return m;
 }
+// True while the app has asked for the pose stream recently (it renews the request every 30 s; it expires on its own).
 static bool poseActive() { return poseOn && (int32_t)(poseUntil - millis()) > 0; }
+// Load the calibrated base posture (gravity direction + gyro bias) from NVS at boot, if one was stored.
 static void loadBase() {
   Preferences pr; pr.begin("stridecal", true);
   if (pr.isKey("g0")) {
@@ -93,6 +114,7 @@ static void loadBase() {
   }
   pr.end();
 }
+// Calibration state as JSON for meta.json and the status, so the analysis knows the base posture used.
 static String calJson() {
   if (!baseOk) return "null";
   char b[220];
@@ -100,6 +122,7 @@ static String calJson() {
            baseG[0], baseG[1], baseG[2], gyroBias[0], gyroBias[1], gyroBias[2], (long long)calAtUtc, calStillDps);
   return String(b);
 }
+// Angle (deg) between the current low-passed gravity direction and the calibrated base: shows strap slip live.
 static float tiltDeg() {
   if (!baseOk) return -1;
   float n = sqrtf(lpG[0] * lpG[0] + lpG[1] * lpG[1] + lpG[2] * lpG[2]);
@@ -122,6 +145,7 @@ static uint16_t readBatteryMv() {
   return (uint16_t)(C->vbatScale * s / 8);
 }
 
+// Log a named mark (calibration step, run_start, run_stop...) with its local time; the analysis segments on these.
 static void pushMark(const char* label, int64_t tUs) {
   MarkRec m = {};
   m.tUs = tUs;
@@ -130,6 +154,8 @@ static void pushMark(const char* label, int64_t tUs) {
   Serial.printf("[node] mark %s\n", label);
 }
 
+// Snapshot of this node for the hub and the app: battery, flash, sensor checks, peaks since the last status,
+// FSR thresholds, link counters and calibration state. resetPeaks clears the peak trackers after sending.
 static NodeStatus buildStatus(bool resetPeaks) {
   NodeStatus s = {};
   s.role = C->role; s.state = state;
@@ -162,6 +188,8 @@ static NodeStatus buildStatus(bool resetPeaks) {
   return s;
 }
 
+// meta.json for a session: node identity, firmware, rates, the UTC/local clock pair from the new-session command,
+// calibration, and (when final) sample and drop counts. Written at open and rewritten at close.
 static String metaJson(const MsgCmd& c, int64_t localUs, bool final) {
   String j = "{";
   j += "\"sessionId\":\"" + logger.sessionId() + "\",";
@@ -191,6 +219,8 @@ static String metaJson(const MsgCmd& c, int64_t localUs, bool final) {
 // ======================= sampling =======================
 static void IRAM_ATTR notifyTask(void* arg) { xTaskNotifyGive((TaskHandle_t)arg); }
 
+// Sampling task (core 1): one IMU read per timer tick, magnetometer every 2nd tick on 208 Hz nodes. Also keeps a
+// slow low-pass of gravity for tilt/pose, accumulates the 4 s calibration window, and tracks peaks for the status.
 static void imuTask(void*) {
   uint32_t k = 0, secT = millis();
   uint16_t secPeak = 0;
@@ -232,6 +262,8 @@ static void imuTask(void*) {
   }
 }
 
+// FSR task (shins, core 1, 1 kHz): edge detection with hysteresis and adaptive thresholds (75 % / 55 % of the
+// recent range, the v2 detector), logs every edge and sends a MsgStep at each initial contact.
 static void fsrTask(void*) {
   uint16_t thrOn = 1500, thrOff = 1000;           // replaced by adaptive values once the foot loads/unloads
   uint16_t winMin = 4095, winMax = 0; uint32_t n = 0;
@@ -287,6 +319,7 @@ static void fsrTask(void*) {
   }
 }
 
+// Start the hardware timer and the sampling tasks, pinned to core 1 at high priority.
 static void startSampling() {
   xTaskCreatePinnedToCore(imuTask, "smImu", 4096, nullptr, 5, &imuTaskH, 1);
   esp_timer_handle_t h;
@@ -397,6 +430,9 @@ static void calibrationPoll() {
 // ======================= upload (all roles) =======================
 static bool uploadsEnabled = true;   // sm::setUploads(false): keep sessions on flash for USB download only
 static bool useStorage = true;        // try Cloud Storage first; fall back to the Realtime Database for the rest of the boot
+// Upload every stored session to the cloud, then delete it from flash. Per file: 96 KB parts to Cloud Storage with an
+// MD5 check (falling back to base64 in the Realtime Database), progress in /uploads/<sid>/<role>, then a manifest
+// with each part's CRC-32. A session is removed from flash only after its manifest write succeeded.
 static bool uploadAll(bool allowHotspot) {
   pendingCache = logger.pendingSessions();
   if (pendingCache == 0) return true;
@@ -483,6 +519,8 @@ static bool uploadAll(bool allowHotspot) {
 // ======================= shin =======================
 static void sendToHub(const void* d, size_t n) { radio.send(ROLE_HUB, d, n); }
 
+// Shin: handle a packet from the hub. Beacons are logged (for clock sync) and keep the link alive; commands are
+// executed and acknowledged.
 static void shinHandle(const RxPacket& p) {
   if (p.len < sizeof(MsgHeader)) return;
   const MsgHeader* h = (const MsgHeader*)p.data;
@@ -505,6 +543,7 @@ static void shinHandle(const RxPacket& p) {
   }
 }
 
+// Shin: find the hub's Wi-Fi channel by sending HELLO on each channel until the hub answers.
 static void shinScan() {
   for (uint8_t ch = 1; ch <= 13 && !linked; ch++) {
     radio.setChannel(ch);
@@ -521,6 +560,7 @@ static void shinScan() {
   else delay(300);
 }
 
+// Shin main loop: receive, rescan if the hub has been silent for 6 s, send status (1 s idle, 5 s running) and pose.
 static void shinLoop() {
   calibrationPoll();
   if (uploadRequested) {
@@ -603,6 +643,7 @@ static void hubHandle(const RxPacket& p, CmdResult* waiting) {
   portEXIT_CRITICAL(&shMux);
 }
 
+// Hub: broadcast the 1 Hz clock beacon (sequence + hub microsecond time) and log it locally.
 static void hubBeacon() {
   static uint32_t last = 0;
   if (millis() - last < 1000) return;  // always beacon: keeps shins linked; shins only log them during a session
@@ -618,6 +659,8 @@ static void hubBeacon() {
 }
 
 static volatile uint32_t lastUserCmdMs = 0;
+// Hub: run a command from the app (or button/serial) on itself and on both shins, retrying each shin until it
+// acknowledges, and return which nodes succeeded.
 static CmdResult hubExec(const CloudCmd& cc) {
   CmdResult res = {}; res.id = cc.id; res.cmd = cc.cmd;
   if (!(cc.cmd == CMD_UPLOAD && strcmp(cc.label, "auto_sync") == 0)) lastUserCmdMs = millis();
@@ -664,6 +707,8 @@ static CmdResult hubExec(const CloudCmd& cc) {
 }
 
 static volatile bool autoSyncWanted = false;   // set by cloudTask when on home Wi-Fi and something is waiting
+// Hub main loop: receive, run queued commands, beacon, start auto-sync when home, and auto-stop a run after the
+// pelvis has been still for 2 minutes.
 static void hubLoop() {
   calibrationPoll();
   RxPacket p;
@@ -694,6 +739,7 @@ static void hubLoop() {
   }
 }
 
+// One node's status as JSON for /live (ageMs = how long since the hub last heard from it).
 static String statusJson(const NodeStatus& s, uint32_t ageMs, int rssi) {
   String j = "{";
   j += "\"state\":\"" + String(stateName(s.state)) + "\"";
@@ -717,6 +763,9 @@ static String statusJson(const NodeStatus& s, uint32_t ageMs, int rssi) {
   return j;
 }
 
+// Hub cloud task (core 0): keeps Wi-Fi, NTP time and the Firebase session up; writes /live, polls /control/cmd,
+// writes acks, relays the step stream and pose, and runs auto-sync. Uses one persistent HTTPS client per host so
+// requests reuse the TLS session (see SMCloud.cpp).
 static void cloudTask(void*) {
   uint32_t lastTry = 0, lastPoll = 0, lastLive = 0;
   bool baseline = false;
@@ -924,6 +973,7 @@ void setUploads(bool on) { uploadsEnabled = on; }
 // "rm <sid>"      -> RM_OK <sid> | ERR,...
 // "time <utcMs>"  -> sets the clock (laptop time) so offline sessions get real UTC ids and timestamps
 static volatile bool dumping = false;
+// USB console: list stored sessions with file counts and sizes.
 static void cmdLs() {
   Serial.printf("ROLE %s\n", roleName(C->role));
   std::vector<String> v; logger.listSessions(v);
@@ -935,6 +985,7 @@ static void cmdLs() {
   Serial.printf("FREE %u %u\n", (unsigned)logger.freeKb(), (unsigned)logger.totalKb());
   Serial.println("LS_END");
 }
+// USB console: stream one session's files with sizes and CRC-32s (read by tools/usb_download.py).
 static void cmdDump(const String& sid) {
   if (logger.isOpen() && logger.sessionId() == sid) { Serial.println("ERR,session still open: Stop it first"); return; }
   std::vector<String> names; std::vector<size_t> sizes; logger.listFiles(sid, names, sizes);
@@ -963,11 +1014,13 @@ static void cmdDump(const String& sid) {
   Serial.flush();
   dumping = false;
 }
+// USB console: delete a session after a verified download.
 static void cmdRm(const String& sid) {
   if (logger.isOpen() && logger.sessionId() == sid) { Serial.println("ERR,session still open"); return; }
   if (logger.removeSession(sid)) Serial.printf("RM_OK %s\n", sid.c_str());
   else Serial.printf("ERR,remove failed %s\n", sid.c_str());
 }
+// USB console: set the clock from the laptop so offline sessions get real UTC IDs and timestamps.
 static void cmdTime(const String& arg) {
   int64_t ms = (int64_t)atoll(arg.c_str());
   if (ms < 1700000000000LL) { Serial.println("ERR,time"); return; }
@@ -975,6 +1028,7 @@ static void cmdTime(const String& arg) {
   settimeofday(&tv, nullptr);
   Serial.printf("TIME_OK %lld\n", (long long)ms);
 }
+// USB console commands shared by all roles; returns true if the verb was handled.
 static bool commonCommand(const String& verb, const String& arg) {
   if (verb == "ls") { cmdLs(); return true; }
   if (verb == "dump") { cmdDump(arg); return true; }
@@ -986,6 +1040,7 @@ static bool commonCommand(const String& verb, const String& arg) {
   }
   return false;
 }
+// Shin: read and run USB console commands.
 static void shinSerialCommands() {
   static String line;
   while (Serial.available()) {
@@ -1050,6 +1105,7 @@ static void hubSerialCommands() {
   }
 }
 
+// Hub, offline mode: print all nodes' status to USB every 2 s (for the serial dashboard tools/stride_serial.html).
 static void hubPrintLive() {
   static uint32_t last = 0;
   if (millis() - last < 2000) return;
@@ -1068,6 +1124,7 @@ static void hubPrintLive() {
   Serial.println(j);
 }
 
+// Called from the sketch's loop(): role-specific loop plus USB console handling.
 void loop() {
   if (isHub) { hubSerialCommands(); hubButton(); hubLoop(); if (offline) hubPrintLive(); } else { shinSerialCommands(); shinLoop(); }
   static uint32_t lastPrint = 0;

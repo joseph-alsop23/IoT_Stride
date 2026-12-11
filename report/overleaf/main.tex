@@ -1,0 +1,494 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+
+% ------------------------------------------------
+% PACKAGES
+% ------------------------------------------------
+\usepackage[a4paper,
+            top=22mm,
+            bottom=22mm,
+            left=17mm,
+            right=17mm,
+            columnsep=7mm]{geometry}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{listings}
+
+% ------------------------------------------------
+% COLOURS
+% ------------------------------------------------
+\definecolor{accent}{RGB}{25,25,25}
+\definecolor{lightgrey}{RGB}{240,240,240}
+\definecolor{midgrey}{RGB}{110,110,110}
+
+% Yellow box for values still to fill in: \fillin or \fillin[text]
+\newcommand{\fillin}[1][XX]{\colorbox{yellow}{#1}}
+
+% Includes a figure if the file has been uploaded, otherwise shows a box
+\newcommand{\safefig}[2]{\IfFileExists{#2}{\includegraphics[width=#1]{#2}}{\fbox{\parbox{#1}{\centering\vspace{10mm}Upload #2\vspace{10mm}}}}}
+
+% ------------------------------------------------
+% HYPERLINKS
+% ------------------------------------------------
+\hypersetup{
+    colorlinks=true,
+    linkcolor=accent,
+    citecolor=accent,
+    urlcolor=accent,
+    pdftitle={Stride - IoT Running Wearable},
+    pdfauthor={Joseph Alsop}
+}
+
+% ------------------------------------------------
+% HEADERS AND FOOTERS
+% ------------------------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{Stride - IoT Running Wearable}}
+\fancyhead[R]{\small\textsc{Joseph Alsop}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ------------------------------------------------
+% SECTION FORMATTING
+% ------------------------------------------------
+\titleformat{\section}
+{\normalfont\large\bfseries}
+{\thesection.}{0.5em}{}
+
+\titleformat{\subsection}
+{\normalfont\normalsize\bfseries}
+{\thesubsection}{0.5em}{}
+
+\titleformat{\subsubsection}
+{\normalfont\small\bfseries}
+{\thesubsubsection}{0.5em}{}
+
+\titlespacing*{\section}{0pt}{12pt}{5pt}
+\titlespacing*{\subsection}{0pt}{9pt}{3pt}
+
+% ------------------------------------------------
+% CAPTIONS
+% ------------------------------------------------
+\captionsetup{
+    font=small,
+    labelfont=bf,
+    justification=centering
+}
+
+% ------------------------------------------------
+% LISTINGS
+% ------------------------------------------------
+\lstset{
+    basicstyle=\ttfamily\scriptsize,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny,
+    backgroundcolor=\color{lightgrey}
+}
+
+% ------------------------------------------------
+% DOCUMENT
+% ------------------------------------------------
+\begin{document}
+
+% =================================================
+% COVER PAGE (FULL WIDTH)
+% =================================================
+
+\onecolumn
+\thispagestyle{empty}
+
+\vspace*{15mm}
+
+\begin{center}
+
+{\large\textsc{Imperial College London}}
+
+\vspace{3mm}
+
+{\normalsize Department of Design Engineering}
+
+\vspace{8mm}
+
+\rule{0.85\textwidth}{1pt}
+
+\vspace{8mm}
+
+\begin{minipage}{0.85\linewidth}
+\begin{center}
+    {\huge\bfseries Stride - An IoT Wearable for In-depth Running Analysis}
+\end{center}
+\end{minipage}
+
+\vspace{6mm}
+
+\rule{0.85\textwidth}{1pt}
+
+\vspace{8mm}
+
+{\large\bfseries Sensing and Internet of Things Report}
+
+\vspace{8mm}
+
+{\large\bfseries Joseph Alsop}
+
+\vspace{3mm}
+
+{\large CID: 02386091}
+
+\vfill
+
+\end{center}
+
+\begin{minipage}{0.85\linewidth}
+\raggedright
+\textbf{GitHub Link:} \url{https://github.com/joseph-alsop23/IoT_Stride}\\[5pt]
+\textbf{Video Link:} \url{https://youtu.be/IA2YMmN3nC0}\\[5pt]
+\textbf{Google Drive Link:} \url{https://drive.google.com/drive/folders/1-h6hshMtxmMLw5C-25YlDOOLiuLgZxc5?usp=sharing}
+
+\vspace{20pt}
+
+\small\textbf{AI Usage disclaimer} - Claude Opus 5.5 model was used to aid with code writing and general code debugging for this project and to make the comments and structure the final code and GitHub repo in a presentable way. All design decisions, hardware, data collection, testing and the judgements in this report are my own.
+\end{minipage}
+
+
+\clearpage
+
+% =================================================
+% MAIN REPORT (TWO COLUMNS)
+% =================================================
+
+\twocolumn
+
+\setcounter{page}{1}
+
+% =================================================
+% ABSTRACT
+% =================================================
+
+\section*{Abstract}
+With running being one of the most common sports, running injuries are very common, especially for new runners. Most research shows that contralateral pelvic drop alongside overstride and a narrow step width are the variables that are most strongly linked to injuries but despite this these are only normally measured in a lab tests using treadmills with common wearables reporting mostly performance metrics where more robust claims can be made for their products. This project aimed to tackle this by combining measurements across both sins and the pelvis to measure the landing angle and step width for each leg alongside pelvic drop, with this being measured per every stride on real outdoor runs. The data collected was then combined with further contextual data from APIs such as heart rate and sleep data to get a more accurate fatigue measurement that the changes in these measurements could be compared to. These measurements were collected using a sensor combination of three nodes, one on each shin containing magnet sensors, a force sensitive resistor and an IMU, and one on the waist contain just an IMU. Each node collects data locally communicating over ESP-NOW for syncing and uploads to to Firebase after a run, with the data then being aligned and each stride detected to compute metrics using Python cloud functions as part of the Firebase app. data from Google Heath Api and Open-Meteo data was then added to uploaded running data to provide additional context to present to the user in one complete web app.
+
+
+% =================================================
+% 1. INTRODUCTION
+% =================================================
+
+\section{Introduction}
+
+\subsection{Context}
+
+Over 7.1 million adults in England run regularly making it one of the most popular forms of exercise~\cite{sportengland}, however there is also over 7.7 injuries per 1000 hours of running, with this being even higher at 17.8 injuries for novice runners~\cite{videbaek}. Further research shows that these injuries mainly stem from overexertion of runners with many of them being linked to the runner's form become less and less optimal fatigue and pace gradually lower. Contralateral pelvic drop was found to be one of the most important variables in predicting injuries with studies of over 72 runners showing that the risk of being injured increased 80\% with just one degree of drop compared to their normal running form~\cite{bramah}. It was also shown that overstride where runners land with a more extended knee~\cite{bramah} alongside a more narrow stride width~\cite{meardon} were both commonly linked to increased leg stress and injuries, with runners who increased their step rate by 5-10\% reducing knee and hip injuries \%~\cite{heiderscheit}. Most of these variables change dynamically during a run, with most runners' form changing towards the end of runs as they become more fatigued, however currently these metrics are not only inaccessible to the general public being measured on treadmills in a lab but are not measured with any context. Here the previous night's sleep and running conditions all affect when fatigue might occur and when these values might change causing injury to occur which are not taken into account in current lab tests.
+
+\subsection{Background and existing products}
+
+Many running specific consumer wearables sense useful metrics such as Garmin's Running Dynamics which uses a chest or waist strap to report cadence and balance~\cite{garmin}, alongside this the Apple Watch also reports similar metrics but is limited by being measured from the wrist~\cite{apple}. Other higher end wearables such as Stryd Duo which measures each shin independently give much more detailed metrics on impact and performance such as stride length~\cite{stryd}, however no consumer wearables also measure movement of the pelvis which is needed alongside the other measurements to better predict injuries. Lab studies are possible at the very top end of professional running but are not only inaccessible to novice runners which have the highest injury rate, but mainly measure using motion capture or occasionally using IMUs for impact and angles at various points on the body with these changing heavily in reality based on the run context which is not measured such as running elevation or other conditions and also with fatigue.
+
+\subsection{Project Objectives}
+
+All of this research presented a very interesting Internet of Things gap, where there is need for a cheaper and more available consumer measurements not only from more locations on the body but also with more context than current lab studies provide, with many lab papers highlighting the context of real world running conditions and fatigue being the next step for their research~\cite{benson}. The focus of this project was then to create a wearable to accurately measure the landing angle and step width per leg alongside the pelvis angles and drop, with all of this being measured per every stride on real outdoor runs. Alongside this the secondary aim was to add the context of heart rate and sleep to give more context of how real fatigue changes these variables and potentially highlight to users when they might want to end a run early to avoid injury risk. This aimed to make contributions in several key areas, the first being real impact time measurements across 3 different body parts in a connected network, with this combining with the second contribution, of real time impact measurements using force sensors for contact detection combined with IMUs, to align all three measurements and give accurate per stride metrics. The main other aim was to add magnetic step width detection as an alternative method to measure a metric that no current consumer products measure. The overall project aim was to combine all of this into a complete platform where contextual information from APIs is paired with the sensors' measurements to give useful run analytics.
+
+\subsection{System Design}
+
+To achieve the aims set out the next stage was to create a complete system design to fully understand what data would be collected and which source would provide it. This design started at the core measurements of the user's shins which needed to accurately measure the shin angle and impact time. To do so force sensitive resistor plates were selected alongside IMUs which would allow the two to combine together to filter the exact angles of the IMUs at impact time and give higher accuracy than IMUs where occasional strides were found to have been missed in initial tests. Many methods were then compared to find the most suitable to measure stride width with other research comparing radio signal return times to estimate distance. This method was found to potentially have lower accuracy alongside using time-of-flight sensors which could incorrectly detect false positives, which led to the final selection being a magnetometer to measure the magnetic field between itself and a magnet on the other leg. To measure the pelvic drop, an IMU on the waist was used in line with the research done on this with the aim here being to use the same method here but add further context and fuse this with other data and build on the lab based measurements testing this on a real run. The two shin nodes would then connect to the hub as initial testing found that connections between each microcontroller would drop out every so often, with the same being found for connections to a mobile hotspot due to the antenna being small and in constant high frequency motion.
+
+\begin{figure}[!htb]
+\centering
+\safefig{\columnwidth}{figures/fig_arch.png}
+\caption{Complete system diagram}
+\label{fig:arch}
+\end{figure}
+
+This led to both the shins connecting to just the waist microcontroller for time syncing only, and that microcontroller connecting to a phone hotspot, with it being decided that each node controller would store data locally so any signal drops would allow the data to be combined later on when they are synced together. The decision to store data locally and process it afterwards through one stable connection was made to avoid having each controller continuously transmitted and instead ensuring that they collect as complete dataset as possible. Due to limited storage capacity, it was selected each node would collect and store data locally and pass data through their own stable connections in parallel to a database and cloud storage, where the data would be combined with contextual API data, this would all then be cloud processed before being returned to the user through a web app interface. Controllers with higher processing power or bandwidth could have been selected to process everything locally and stream it in real time to the user, but due to the context being required from external sources and APIs and the analysis not being able to offer any insight to the user until the data was combined after the run, the decision was instead made to design the system differently. The complete final system is shown in section in the image above.
+
+\subsection{Requirements}
+
+After creating the system, this was combined with the aims of the project and context of running and data collection to create a set of limiting requirements which had to be met by each component to achieve the level of accuracy required and to ensure the correct level of data was collected to be able to give useful user metrics. These are detailed in the table shown below:
+
+\begin{table}[!htb]
+\centering
+\caption{Accuracy requirements}
+\label{tab:req}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\columnwidth}{>{\raggedright\arraybackslash}p{2.1cm} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}X}
+\toprule
+\textbf{Requirement} & \textbf{Target} & \textbf{Used to select} \\
+\midrule
+Shin sampling rate & $\geq$200\,Hz (impacts and swing up to $\sim$50\,Hz) & Shin IMU output rate \\
+Pelvis sampling rate & $\geq$100\,Hz & Hub IMU output rate \\
+IMU range & $\geq\pm$8\,g and $\geq\pm$1000\,$^\circ$/s without clipping & LSM6DS3 ($\pm$16\,g, $\pm$2000\,$^\circ$/s) \\
+Foot-contact detection & $\geq$98\% of contacts found, $\leq$1\% false & FSR footswitch in each shoe \\
+Contact timing & $\leq$10\,ms error & FSR read at 1\,kHz \\
+Step width & $\leq$2\,cm error & N52 magnet and MMC5603 magnetometer \\
+Node synchronisation & $\leq$5\,ms between nodes & ESP-NOW time-sync beacons \\
+Data completeness & $\geq$95\% of samples, no corrupt data & Local flash logging on each node \\
+Recording time & One full run per charge & 1300\,mAh battery, 8\,MB flash \\
+Size & Small enough to strap to the shin & Seeed XIAO ESP32-S3 with onboard charger \\
+No cables after a run & Automatic upload and analysis & Wi-Fi on every node, Firebase \\
+Context data & $\geq$2 external data sources & Google Health API, Open-Meteo \\
+Privacy & Owner-only access, encrypted traffic & Per-device accounts, TLS \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Components and Hardware Integration}
+
+Once the core requirements for each component had been defined, the components were chosen. The IMUs selected were LSM6DS3 6-axis IMUs with the capacity to measure $\pm$16\,g and $\pm$2000\,degrees/s~\cite{lsm6ds3}. The leg shank rotates about 450\,degrees/s in swing with each foot strike being around 6--8\,g so these being well within the sensor range. Other common alternatives such as the MPU-6050 were considered but not chosen due to the accelerometer noise density being much higher and the running data being already having a lot of inherent noise. The BNO085 was also considered alongside the ICM-20948 but both would suffer here due to them having a magnetometer aided heading which would be interfered with by the magnet being used here to measure stride width.
+
+For the step width an N52 neodymium magnet was selected with the MMC5603 3-axis magnetometer. This was selected over other alternatives such as radio wave timing which is accurate to about $\pm$10\,cm where this would have been too low accuracy for stride width that is around 30\,cm. Calculating IMU acceleration to position was also considered to reduce components but could drift by cm every stride so was also considered inaccurate here.
+
+For the main microcontroller a Seeed XIAO ESP32-S3 was selected~\cite{xiao}, due to it having a dual core architecture which allows for one side to handle communication between nodes and the other to handle sampling. The S3 was chosen due to it having an onboard battery charger which would further reduce components with this being key given the size of the build, and other similar sized boards were not chosen due to ESP offering the advantage of easy communication between nodes through ESP-NOW~\cite{espnow}. Each node was powered through a 3.7\,V 1300\,mAh battery due to giving roughly enough power for a single run.
+
+% =================================================
+% 2. SIGNAL PROCESSING
+% =================================================
+
+\section{Signal Processing and Analysis}
+
+The main data processing pipeline for this project was built in Python, running through the cloud, with it being required to align and detect strides, then repair any gaps and compute metrics and user facing statistics. The first stage of this was to decode the collected data, each block of data was time synced and mapped to the main hub time. Due to flash writes using the ESP's cache, each shin node lost around 5.5\% of samples that occurred within short gaps (with a median of 36\,ms), with the main waist hub losing only 0.4\%.
+
+\subsection{Sampling rates}
+
+Typically running steps occur around 3 times a second, but the key measurements that were being taken here were the foot strike and the swing of the shin which happen at about 50 times a second. Assuming a $2\times$ safety factor on top of Nyquist sampling rate here gives the final rate of 208 readings a second for the shins which allowed each footstrike to be found within a few milliseconds. Angle changes occur much slower at the pelvis so a separate sampling rate was found for these, which using the same method as for the shins was found to be 104 readings per second. The force sensitive resistors were sampled at 1000 times a second to catch each foot contact which occurs roughly every 360 ms. Each foot passes the other at a rate of about a tenth of a second so the magnetometer was set to take 100 readings a second to ensure all passes were caught with some safety factor. Due to the limited flash memory on each ESP node, sampling any faster than this would begin to decrease the time that could be spent completing a run, so these values were chosen as any increase in accuracy would begin to have an impact on user experience beyond this.
+
+\subsection{Foot contact detection}
+
+The next main signal processing stage was to detect foot contact, the first iteration of this found that the FSR saturates in stance and falls when the foot lifts off the ground, creeping gradually back up during foot swing, with this being detected as a false positive. This gave a duty factor of 0.72 which was impossible due to each stride having a flight phase between the foot taking off and landing again. This led to the second iteration where a rolling 5-95th percentile band was used, where contact was at 75\% and lift off at 55\%. The same data was then tested with the new iteration giving a duty cycle of 0.29, and stance of $205 \pm 16$\,ms, which is consistent with published running data. Strides were then counted as a duty of 0.15-0.5 with stride time being 450-900\,ms and stance time being above 100\,ms.
+
+\subsection{Orientation metrics}
+
+Gyroscopes drift but are accurate short term and accelerometers are disturbed by every impact so a complementary filter was used to blend the values from both. The full pipeline was then made to split strides into swing time and stance time and gain cadence and duty factors using the FSR data above. Landing angles for the leg during a stride are found as the leg shank angle at ground contact relative to the angle at the midpoint of any given stance, which cancels the drift caused and offset from the straps. Pelvic drop was the largest front facing movement in each stance relative to the median posture during the run, which was again used to make the readings robust to the straps slipping at all. Due to the magnetometer also reading the Earth's magnetic field, which changes very slightly as the shin rotates and the leg is lifted, the magnetic field was measured just before the magnet passes and a spike is detected, with the gyroscope then being used to track how the value shifts as the leg continues to move. Subtracting this from the magnetometer readings gives only the magnet's field which is strongest at the point the magnet and sensor pass each other. The peak that is filtered out is then turned into a distance using a curve that was measured on a bench test with known spacings:
+\begin{equation}
+|\Delta B| = \frac{k}{(d + d_0)^{n}}
+\end{equation}
+
+% =================================================
+% 3. CREATING METRICS
+% =================================================
+
+\section{Creating metrics}
+
+Several errors in measurement could occur here, such as the detector miscounting two strides as one long stride if a foot contact is missed, with just a few missed values causing the standard deviation of the whole set of values being stretched in turn making the missed values appear less unusual than they are. So to filter these misread steps, the spread was measured from the median which cannot be distorted by misread steps, where any stride that was more than 3.5 times median calculated deviation or above was then removed~\cite{leys}.
+
+The Mann-Whitney U test was then used to compare the first and last fifths of any given run to look for fatigue so that there was no assumption that the data would follow a standard bell curve. The Mann Whitney U test was used due to stride data being mostly lopsided and tiny changes could have been seen as statistically significant so the change was also reported to show if it actually matters. To give context to this, the clock time for each stride was matched to the heart rate and pace from Google Health API data which shows if any change was likely to have come from fatigue or just a change in running pace.
+
+% =================================================
+% 4. CLOUD PLATFORM
+% =================================================
+
+\section{Cloud platform}
+
+Alongside the components there was also a strict set of requirements for the platform itself, with it needing cheap storage for raw files, a raw database and web hosting for the user platform. AWS IoT was considered as certificates can be offered per device but charges are made per message. ThingSpeak was also considered but custom analysis was not possible and upload rates were capped. Instead Firebase was selected as it provided all of the required features within one project for free (excludes cloud functions which are pay as you go but these were limited to maximum cost to avoid runaway costs of the project, with them costsing less than a few pence per calcualtion anyway).
+
+\subsection{Data model}
+
+To ensure correct data management, the data was split by use case with cloud storage being set up to hold raw logs, and a realtime database holding all of the smaller live data such as statuses and commands, and also run summaries. Here a JSON tree was used and is synced to the app within a few milliseconds which gives a good user experience, with the database also being billed by data and not number of writes making it more suitable here to only be used for small but frequent access data~\cite{firebasepricing}. Firestore was used here as well to hold tokens for Google Health API connections due to it providing locking rules that could be used to ensure that these credentials remained secured.
+
+\subsection{API connections}
+
+The Firebase APIs are called by REST over HTTPS, with this being used over MQTT due to uploads being small JSON files or bulk uploads to sync the app and nodes. The app was built to run using the Firebase SDK's WebSocket which ensures that no changes appear without polling. To connect data from the Google Health API and ensure it is secure cloud functions were used with Google OAuth 2.0~\cite{oauth}, with the runner consenting once and Firestore keeping a refresh token where it is secured with the APIs being restricted to read only scopes. Open-Meteo API was also used to provide additional context but didn't require the handling of any API keys~\cite{openmeteo}. For the final upload it was decided that each node should upload its files in parallel to avoid there being a bottleneck of data going through one hub node which was initially found. The flash of the ESP is then cleared after the manifest for that node is written. The sync was set to start automatically after 3 minutes of a node being idle over home Wi-Fi so no sessions are ever interrupted if there is an idle section of a run. The main app itself sits on Firebase Hosting where any rewrites keep the OAuth flow on the app's domain which would not have been possible through GitHub Pages which was considered as a free hosting alternative.
+
+\subsection{Web application}
+
+The core web application is built around the user, with the run being a guided flow due to initial testing showing that steps not followed correctly in order could lead to incorrect calibration and data problems later on. Every panel is recomputed in the browser, with the option to export tests and data as a CSV which was useful for further iterative testing during platform development. The main UI uses a monochrome colour scheme so that the only colours used are for statuses which clearly stand out to the user to help make any information clear. This was chosen due to the core platform having a high level of complexity required to actually ensure accurate data is collected and the UI being built around helping to make this process as guided and clear as possible.
+
+\subsection{Security, privacy and reliability}
+
+Under UK GDPR rules, running gait and heart-rate data alongside sleep data are a special category~\cite{ico}. To ensure that proper privacy was implemented into the final app, the design follows a rule of least privilege, where each node has its own Firebase account and the rules for each account let it only write to its own paths. Then only the owner can actually read the final data, with all traffic using TLS with certificates being verified against pinned roots. ESP-NOW was encrypted by default, with all secrets being kept in Firestore and excluded from any Git commits. In reality the credentials are stored on each node in unencrypted flash memeory so a stolen node could read raw measured data and write false data to its own paths, but due to its rules could not be used to read any other data. The platform itself makes sure that every node stores a session until every part has been confirmed to have been uploaded, with the processing being able to be rerun if needed. The processing itself was stateless per session so more runners only need a user ID. The main reliability limitation is that the ESPs have limited flash and an hour of running costs 33\,MB, limiting the amount of data stored to around a 5\,km run of about 20 mins accounting for battery life as well, which could lead to the most important section at the end of the run being lost and no fatigue prediction being possible.
+
+% =================================================
+% 5. EVALUATION
+% =================================================
+
+\section{Evaluation}
+
+The final accuracy of each aspect was measured and recorded in the table below:
+
+\begin{table}[!htb]
+\centering
+\caption{Measured accuracy and system performance.}
+\label{tab:accuracy}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.6cm}}
+\toprule
+\textbf{Quantity} & \textbf{Reference} & \textbf{Result} \\
+\midrule
+Step detection v1 & Counted steps (app tests) & 38\% L, 7\% R found \\
+Step detection v2 & Counted steps (app tests) & \fillin\% found, \fillin{} false \\
+Duty factor v1 $\to$ v2 & Must have a flight phase & 0.72 $\to$ 0.29 \\
+IMU vs FSR contact time & FSR contact & $+33.8 \pm 2.8$\,ms \\
+Step width (magnet) & Ruler, known spacings & RMSE \fillin\,cm \\
+Clock sync & Half-split beacon fit & $\leq 0.87$\,ms \\
+Beacons received & Expected beacons & 97.6\% \\
+Upload throughput & 2.4\,MB upload & $\approx$3.7\,KB/s \\
+Live step events & Out of Wi-Fi range & 36-37\% delivered \\
+Analysis time & Laptop / cloud & 10\,s / \fillin\,s \\
+Battery life & Hub / shin & \fillin\,h / \fillin\,h \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Here the IMU only contact timing lagged the actual FSR values by an almost constant 33.8\,ms, which at 450\,degrees/s would have shifted every landing angle by over 10\,degrees, validating the need for the footswitches rather than relying solely on IMU impact to detect ground contact. The live streaming of data was found to be weak in early iterations so data was instead selected to be stored and then uploaded later once a Wi-Fi connection was established. Below is an example table of data collected of averaged test runs:
+
+\begin{table}[!htb]
+\centering
+\caption{Running strides: first vs last 20\% of each run (Mann-Whitney U test, Cohen's $d$).}
+\label{tab:runs}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{>{\raggedright\arraybackslash}X c c c}
+\toprule
+\textbf{Metric} & \textbf{Mean $\pm$ SD} & \textbf{First $\to$ last} & \textbf{$d$ ($p$)} \\
+\midrule
+\multicolumn{4}{l}{\textit{Run 1 (\fillin[4 min 19 s], 151 running strides)}} \\
+Cadence (spm) & $167.5 \pm 5.7$ & $165.3 \to 165.2$ & $-0.02$ (0.97) \\
+Contact (ms) & $204.2 \pm 11.3$ & $205.0 \to 211.2$ & 0.52 (0.050) \\
+Duty factor & $0.285 \pm 0.011$ & $0.282 \to 0.290$ & 0.72 (0.008) \\
+Landing ($^\circ$) & $35.1 \pm 3.0$ & $35.1 \to 35.2$ & 0.04 (0.97) \\
+Pelvic drop ($^\circ$) & $4.8 \pm 1.5$ & $3.8 \to 6.2$ & 1.61 ($<$0.001) \\
+\midrule
+\multicolumn{4}{l}{\textit{Run 2 (\fillin[duration], \fillin[n] running strides)}} \\
+Cadence (spm) & \fillin & \fillin & \fillin \\
+Contact (ms) & \fillin & \fillin & \fillin \\
+Duty factor & \fillin & \fillin & \fillin \\
+Landing ($^\circ$) & \fillin & \fillin & \fillin \\
+Pelvic drop ($^\circ$) & \fillin & \fillin & \fillin \\
+Step width (cm) & \fillin & \fillin & \fillin \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+This shows that pelvic drop rose by 1.45 degrees per minute, with cadence not changing. If the pace had changed this would have moved cadence and contact time closer together, making the rise in pelvic drop consistent with hip-abductor fatigue rather than speed, which is something that would not have been seen from a single laboratory test. Cadence and contact time were found to be inversely related, with a variability in stride time by about 3.4\%.
+
+% =================================================
+% 6. DISCUSSION
+% =================================================
+
+\section{Discussion and limitations}
+
+\subsection{Discussion}
+
+Overall the main metrics are internally consistent, where the IMU and FSR have consistent lag, and a plausible fatigue trend that lines up with data was found. The landing angles here were referenced to the runner's own mid stance values and baselines rather than values from the wider population. The main limitation of the results and findings is that while this demonstrated data and context fusion, battery issues led to limited data which limited this analysis to a few test runs rather than a complete set of data.
+
+\subsection{Extensions}
+
+The main limitations of this project overall is the lack of validation against video or lab tests, where once further data over a longer period of time has been collected could be further validated against a 240\,fps video. Other extensions could include haptic feedback for when the runner experiences overstride or pelvic drop. One of the other limitations of this project was the data storage limitation of each ESP limiting the possible length of test runs to about 20 minutes worth of data, the upload process as an extension could be moved to utilise a phone hotspot to allow a more significant volume of data to be collected and tested. A lack of consistent sleep data also meant that the conclusions that were able to be drawn from this were limited and as such were excluded from this report.
+
+\subsection{Conclusion}
+
+The final prototype was found to measure pelvic drop, landing angle and step width per leg per every stride of real outdoor runs, processing this via Firebase cloud services and presenting the info to users without the need for any cables. All of the data was synchronised to sub-millisecond and found a rise of pelvic drop within a real run that would have been missed in laboratory tests. Overall this project does demonstrate a significant extension on research and lab based methods measuring accurately stride width, and per leg pelvic drop timed to each stride of a run, which provides a solid basis for future work where this is potentially connected to mapped data to predict optimal routes for different runners.
+
+% =================================================
+% REFERENCES (Imperial Vancouver, numbered in order of first citation)
+% =================================================
+
+\small
+\raggedright
+\begin{thebibliography}{99}
+
+\bibitem{sportengland}
+Sport England. \textit{Active Lives Adult Survey November 2024-25 Report}. London: Sport England; 2026. Available from: \url{https://www.sportengland.org/research-and-data/data/active-lives} [Accessed 11th December 2026].
+
+\bibitem{videbaek}
+Videb{\ae}k S, Bueno AM, Nielsen RO, Rasmussen S. Incidence of running-related injuries per 1000 h of running in different types of runners: a systematic review and meta-analysis. \textit{Sports Medicine}. 2015;45(7): 1017-1026. Available from: doi:10.1007/s40279-015-0333-8.
+
+\bibitem{bramah}
+Bramah C, Preece SJ, Gill N, Herrington L. Is there a pathological gait associated with common soft tissue running injuries? \textit{American Journal of Sports Medicine}. 2018;46(12): 3023-3031. Available from: doi:10.1177/0363546518793657.
+
+\bibitem{meardon}
+Meardon SA, Derrick TR. Effect of step width manipulation on tibial stress during running. \textit{Journal of Biomechanics}. 2014;47(11): 2738-2744. Available from: doi:10.1016/j.jbiomech.2014.04.047.
+
+\bibitem{heiderscheit}
+Heiderscheit BC, Chumanov ES, Michalski MP, Wille CM, Ryan MB. Effects of step rate manipulation on joint mechanics during running. \textit{Medicine and Science in Sports and Exercise}. 2011;43(2): 296-302. Available from: doi:10.1249/MSS.0b013e3181ebedf4.
+
+\bibitem{garmin}
+Garmin. \textit{Running Dynamics}. Available from: \url{https://www8.garmin.com/manuals/webhelp/GUID-57B75051-8E96-44B8-A89E-470B3E3BCD32/EN-GB/GUID-62A09512-518A-424A-8491-FE2B80CD2091.html} [Accessed 11th December 2026].
+
+\bibitem{apple}
+Apple. \textit{Workout views and running metrics on Apple Watch}. Available from: \url{https://support.apple.com/guide/watch/apd1f24d4d35/watchos} [Accessed 11th December 2026].
+
+\bibitem{stryd}
+Stryd. \textit{What are Stryd Duo and Stryd Footpath?} Available from: \url{https://help.stryd.com/en/articles/13189582-faq-stryd-duo-stryd-footpath} [Accessed 11th December 2026].
+
+\bibitem{benson}
+Benson LC, Clermont CA, Bo\v{s}njak E, Ferber R. The use of wearable devices for walking and running gait analysis outside of the lab: a systematic review. \textit{Gait \& Posture}. 2018;63: 124-138. Available from: doi:10.1016/j.gaitpost.2018.04.047.
+
+\bibitem{lsm6ds3}
+STMicroelectronics. \textit{LSM6DS3 iNEMO inertial module: always-on 3D accelerometer and 3D gyroscope}. Datasheet. Available from: \url{https://www.st.com/resource/en/datasheet/lsm6ds3.pdf} [Accessed 11th December 2026].
+
+\bibitem{xiao}
+Seeed Studio. \textit{Getting started with Seeed Studio XIAO ESP32S3}. Available from: \url{https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/} [Accessed 11th December 2026].
+
+\bibitem{espnow}
+Espressif Systems. \textit{ESP-NOW: ESP-IDF Programming Guide}. Available from: \url{https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/network/esp_now.html} [Accessed 11th December 2026].
+
+\bibitem{leys}
+Leys C, Ley C, Klein O, Bernard P, Licata L. Detecting outliers: do not use standard deviation around the mean, use absolute deviation around the median. \textit{Journal of Experimental Social Psychology}. 2013;49(4): 764-766. Available from: doi:10.1016/j.jesp.2013.03.013.
+
+\bibitem{firebasepricing}
+Firebase. \textit{Firebase pricing}. Available from: \url{https://firebase.google.com/pricing} [Accessed 11th December 2026].
+
+\bibitem{oauth}
+Google. \textit{Using OAuth 2.0 to access Google APIs}. Available from: \url{https://developers.google.com/identity/protocols/oauth2} [Accessed 11th December 2026].
+
+\bibitem{openmeteo}
+Open-Meteo. \textit{Weather forecast API}. Available from: \url{https://open-meteo.com/en/docs} [Accessed 11th December 2026].
+
+\bibitem{ico}
+Information Commissioner's Office. \textit{What is special category data?} Available from: \url{https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/lawful-basis/special-category-data/what-is-special-category-data/} [Accessed 11th December 2026].
+
+\end{thebibliography}
+\normalsize
+
+% =================================================
+% APPENDICES (FULL WIDTH)
+% =================================================
+
+\onecolumn
+\appendix
+
+\section{Circuit diagrams}
+\label{app:circuits}
+
+\begin{figure}[H]
+\centering
+\safefig{0.75\textwidth}{figures/circ_hub.png}
+\caption{Circuit diagram of the hub/waist node}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\safefig{0.75\textwidth}{figures/circ_shinL.png}
+\caption{Circuit diagram of the left shin node}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\safefig{0.85\textwidth}{figures/circ_shinR.png}
+\caption{Circuit diagram of the right shin node}
+\end{figure}
+
+\end{document}

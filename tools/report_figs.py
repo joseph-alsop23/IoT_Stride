@@ -24,11 +24,13 @@ C = {"v1": "#c0392b", "v2": "#1f6fb2", "hub": "#555", "x": "#1f6fb2", "y": "#e08
 
 
 def load(sdir, role, f):
+    """Read one decoded CSV of a node, or None if it does not exist."""
     p = sdir / role / f
     return pd.read_csv(p) if p.exists() else None
 
 
 def run_window(sdir):
+    """Start and end of the run (hub time) from the run_start / run_stop marks."""
     marks = []
     for r in ["hub", "shinL", "shinR"]:
         m = load(sdir, r, "marks.csv")
@@ -57,11 +59,15 @@ def run_window(sdir):
 
 
 def fw_contacts(E, t0, t1):
+    """Firmware FSR contact and lift-off times inside a window, from the edge log."""
     E = E[(E.t >= t0) & (E.t <= t1)].sort_values("t")
     return E[E.rising == 1].t.to_numpy(), E[E.rising == 0].t.to_numpy()
 
 
 def main(sdir):
+    """Make the report figures for a session: raw signals, FSR detector iteration, clock sync and
+    sample gaps.
+    """
     sdir = pathlib.Path(sdir)
     out = sdir / "figs"; out.mkdir(exist_ok=True)
     S = {}

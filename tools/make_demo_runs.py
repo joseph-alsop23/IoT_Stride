@@ -14,9 +14,13 @@ run1 = json.loads(run1p.read_text())
 meta = json.loads((src / "README_emulation.json").read_text())
 
 def pink(n, beta, rng):          # 1/f^beta noise, unit SD (stride intervals of healthy running: DFA alpha ~ (1+beta)/2)
+    """Unit-SD 1/f^beta noise of length n. Stride intervals of healthy running have long-range
+    correlation; beta ~0.5 gives a DFA alpha of about 0.75.
+    """
     f = np.fft.rfftfreq(n); s = np.zeros_like(f); s[1:] = f[1:] ** (-beta / 2)
     x = np.fft.irfft(s * (rng.normal(size=len(f)) + 1j * rng.normal(size=len(f))), n); return (x - x.mean()) / x.std()
 def ar1(n, tau, rng):            # slow wander, unit SD, correlation time tau strides
+    """Unit-SD first-order autoregressive noise with correlation time tau (in strides): slow wander."""
     a = math.exp(-1 / tau); x = np.zeros(n); e = rng.normal(size=n) * math.sqrt(1 - a * a)
     for i in range(1, n): x[i] = a * x[i - 1] + e[i]
     return x
@@ -83,6 +87,7 @@ for g in meta["generated_files"]:
                          **{f"land{i}": col(lands[i]) for i in range(6)}, **{f"drop{i}": col(drops[i]) for i in range(6)}}
     # summaries (running strides, default filter)
     def leg_stats(L, key):
+        """Statistics of one column over running strides for the demo run summary."""
         a = np.array([x for x, ac in zip(L[key], L["act"]) if ac and x is not None], float)
         return {"n": int(len(a)), "mean": r2(a.mean()), "sd": r2(a.std(ddof=1)), "cv_pct": r2(100 * a.std(ddof=1) / a.mean(), 1), "p5": r2(np.percentile(a, 5)), "p95": r2(np.percentile(a, 95))}
     legs = {l: {"stride_ms": leg_stats(L, "stride"), "stance_ms": leg_stats(L, "stance"), "cadence_spm": leg_stats(L, "cad"), "duty_factor": leg_stats(L, "duty"),
@@ -99,6 +104,7 @@ for g in meta["generated_files"]:
         a = np.array(L["act"]) == 1; tt = np.array(L["t"], float)[a]
         def arr_(k): return np.array([np.nan if x is None else x for x in L[k]], float)[a]
         def binned(k):
+            """Median of a column in 30 s bins (None where a bin has fewer than 5 strides)."""
             x = arr_(k); return [r2(np.nanmedian(x[(tt >= b) & (tt < b + 30)]), 1) if ((tt >= b) & (tt < b + 30)).sum() >= 5 else None for b in tb]
         series[l] = {"cadence": binned("cad"), "stance": binned("stance"), "landing": binned("land4"), "pelvic_drop": binned("drop4")}
         trend[l] = {}; n5 = len(tt) // 5

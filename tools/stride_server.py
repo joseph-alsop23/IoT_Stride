@@ -32,10 +32,12 @@ DEFAULT_DB = "https://strideapp-109bf-default-rtdb.europe-west1.firebasedatabase
 
 
 def log(*a):
+    """Print with a timestamp (flushed, so it shows immediately in a console window)."""
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
 def init(db_url):
+    """Initialise the Firebase Admin SDK from tools/service-account.json for the given database URL."""
     key = HERE / "service-account.json"
     if not key.exists():
         sys.exit("tools/service-account.json missing: Firebase console > Project settings > Service accounts > Generate new private key")
@@ -45,6 +47,7 @@ def init(db_url):
 
 
 def run(step, args, timeout=1200):
+    """Run one pipeline step as a subprocess, log how long it took and return (ok, combined output)."""
     t0 = time.time()
     r = subprocess.run([sys.executable, str(HERE / args[0])] + [str(a) for a in args[1:]], cwd=HERE,
                        capture_output=True, text=True, timeout=timeout)
@@ -68,6 +71,9 @@ def ready(sid, u, settle_s=180):
 
 
 def fetch(sid, role, manifest, out):
+    """Download one node's files for a session using its manifest (Cloud Storage parts or base64
+    parts in the Realtime Database), check each part's CRC-32 and join the parts into files.
+    """
     out.mkdir(parents=True, exist_ok=True)
     bucket = None
     total = 0
@@ -104,11 +110,16 @@ def phone_marks():
 
 
 def process(sid, u, keep_raw=True, prepare=None):
+    """Process one uploaded session end to end: fetch every node, decode, calibrate, add context,
+    analyse, make figures and publish /runs/<sid>. Progress is written to /uploads/<sid>/processed so
+    the app can show it. `prepare` lets the Cloud Function place context files before analysis.
+    """
     ref = db.reference(f"uploads/{sid}/processed")
     t0 = time.time()
     steps = {}
 
     def status(state, **kw):
+        """Write the processing state for this session to the database."""
         ref.set({"state": state, "steps": steps, "host": socket.gethostname(), "at": int(time.time() * 1000), **kw})
 
     log(f"session {sid}")
@@ -158,6 +169,9 @@ def process(sid, u, keep_raw=True, prepare=None):
 
 
 def main():
+    """Watch /uploads and process each session once every expected node has finished uploading.
+    --once processes what is waiting and exits; --reprocess runs named sessions again.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", default=DEFAULT_DB)
     ap.add_argument("--once", action="store_true")

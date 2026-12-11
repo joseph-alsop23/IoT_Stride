@@ -5,6 +5,7 @@
 
 namespace sm {
 
+// CRC-32 (IEEE 802.3, same as Python's zlib.crc32) so the laptop and cloud can verify blocks and parts.
 uint32_t crc32(const uint8_t* data, size_t len, uint32_t prev) {
   static uint32_t table[256];
   static bool init = false;
@@ -21,6 +22,7 @@ uint32_t crc32(const uint8_t* data, size_t len, uint32_t prev) {
   return c ^ 0xFFFFFFFFu;
 }
 
+// Position just after "key": in a flat JSON string, or -1 (tiny parser; avoids a JSON library on the node).
 static int findKey(const String& json, const char* key) {
   String k = String("\"") + key + "\"";
   int i = json.indexOf(k);
@@ -32,6 +34,7 @@ static int findKey(const String& json, const char* key) {
   return i;
 }
 
+// Extract a string value by key from a flat JSON response.
 bool jsonString(const String& json, const char* key, String& out) {
   int i = findKey(json, key);
   if (i < 0 || i >= (int)json.length() || json[i] != '"') return false;
@@ -45,6 +48,7 @@ bool jsonString(const String& json, const char* key, String& out) {
   return false;
 }
 
+// Extract a numeric value by key from a flat JSON response.
 bool jsonNumber(const String& json, const char* key, double& out) {
   int i = findKey(json, key);
   if (i < 0 || i >= (int)json.length()) return false;
@@ -56,6 +60,7 @@ bool jsonNumber(const String& json, const char* key, double& out) {
   return true;
 }
 
+// Escape quotes, backslashes and control characters for embedding in JSON.
 String jsonEscape(const String& s) {
   String o;
   for (size_t i = 0; i < s.length(); i++) {
@@ -67,6 +72,7 @@ String jsonEscape(const String& s) {
   return o;
 }
 
+// Percent-encode a string for a URL query or object name.
 String urlEncode(const String& s) {
   const char* hex = "0123456789ABCDEF";
   String o;
@@ -78,6 +84,7 @@ String urlEncode(const String& s) {
   return o;
 }
 
+// AA:BB:CC:DD:EE:FF formatting for logs and status.
 String macToString(const uint8_t* m) {
   char b[18];
   snprintf(b, sizeof b, "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
@@ -86,17 +93,20 @@ String macToString(const uint8_t* m) {
 
 int64_t nowUs() { return esp_timer_get_time(); }
 
+// True once the clock has been set (NTP, the app's new-session command, or the laptop over USB).
 bool utcValid() {
   struct timeval tv; gettimeofday(&tv, nullptr);
   return tv.tv_sec > 1700000000;  // after Nov 2023
 }
 
+// Current UTC time in milliseconds.
 int64_t utcMs() {
   struct timeval tv; gettimeofday(&tv, nullptr);
   if (tv.tv_sec < 1700000000) return 0;
   return (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000;
 }
 
+// Session ID from UTC: YYYYMMDD-HHMMSS, sortable and unique per session.
 String sessionIdFromUtc(int64_t ms) {
   time_t t = (time_t)(ms / 1000);
   struct tm g; gmtime_r(&t, &g);

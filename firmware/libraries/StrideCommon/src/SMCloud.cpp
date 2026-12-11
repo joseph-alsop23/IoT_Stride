@@ -12,6 +12,7 @@ namespace sm {
 
 Cloud cloud;
 
+// Store the config and pin Google's root CAs on every TLS client, so the server certificate is verified.
 void Cloud::begin(const NodeConfig& cfg) {
   cfg_ = &cfg;
   dbCli_.setCACert(SM_ROOT_CA);
@@ -24,6 +25,7 @@ void Cloud::begin(const NodeConfig& cfg) {
 bool Cloud::wifiUp() const { return WiFi.status() == WL_CONNECTED; }
 String Cloud::ssid() const { return wifiUp() ? WiFi.SSID() : String(""); }
 
+// Scan, then join the first configured network that is visible (the phone hotspot only if allowed).
 bool Cloud::connectWifi(bool allowHotspot, uint32_t timeoutMs) {
   if (wifiUp()) return true;
   int n = WiFi.scanNetworks(false, false);
@@ -51,12 +53,14 @@ bool Cloud::connectWifi(bool allowHotspot, uint32_t timeoutMs) {
   return false;
 }
 
+// Drop Wi-Fi (shins after an upload), returning the radio to ESP-NOW on the hub's channel.
 void Cloud::disconnectWifi() {
   WiFi.disconnect(false, false);
   idToken_ = "";
   dbCli_.stop(); authCli_.stop(); stCli_.stop();
 }
 
+// Set UTC from NTP (time.google.com, pool.ntp.org); session IDs and the UTC/hub clock pair depend on it.
 bool Cloud::syncTime(uint32_t timeoutMs) {
   if (!wifiUp()) return utcValid();
   configTime(0, 0, "time.google.com", "pool.ntp.org");
@@ -97,6 +101,7 @@ bool Cloud::request(NetworkClientSecure& cli, const String& url, const char* met
   return true;
 }
 
+// Firebase Auth REST sign-in with this device's email/password; keeps the ID token and its lifetime (1 h).
 bool Cloud::signIn() {
   String url = String("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=") + cfg_->fbApiKey;
   String body = String("{\"email\":\"") + cfg_->fbEmail + "\",\"password\":\"" + jsonEscape(cfg_->fbPassword) +
@@ -115,18 +120,21 @@ bool Cloud::signIn() {
   return true;
 }
 
+// Re-sign-in 5 minutes before the ID token expires, so a long upload never fails on an expired token.
 bool Cloud::ensureSignedIn() {
   if (!wifiUp()) return false;
   if (idToken_.length() && millis() - tokenAt_ < (tokenTtlS_ - 300) * 1000UL) return true;
   return signIn();
 }
 
+// Realtime Database REST GET of one path (JSON), authenticated with the ID token.
 bool Cloud::rtdbGet(const String& path, String& out) {
   if (!ensureSignedIn()) return false;
   int code;
   return request(dbCli_, String(cfg_->fbDbUrl) + path + ".json?auth=" + idToken_, "GET", nullptr, 0, nullptr, "", out, code);
 }
 
+// Realtime Database REST PUT (replace) with print=silent, so the server answers 204 with no body.
 bool Cloud::rtdbPut(const String& path, const String& json) {
   if (!ensureSignedIn()) return false;
   String resp; int code;
@@ -134,6 +142,7 @@ bool Cloud::rtdbPut(const String& path, const String& json) {
                  (const uint8_t*)json.c_str(), json.length(), "application/json", "", resp, code);
 }
 
+// Realtime Database REST PATCH (merge children) with print=silent.
 bool Cloud::rtdbPatch(const String& path, const String& json) {
   if (!ensureSignedIn()) return false;
   String resp; int code;
@@ -141,6 +150,7 @@ bool Cloud::rtdbPatch(const String& path, const String& json) {
                  (const uint8_t*)json.c_str(), json.length(), "application/json", "", resp, code);
 }
 
+// Fallback upload path: write raw bytes as one base64 JSON string (PSRAM buffer) when Cloud Storage refuses.
 bool Cloud::rtdbPutBytes(const String& path, const uint8_t* data, size_t len) {
   if (!ensureSignedIn()) return false;
   size_t cap = 4 * ((len + 2) / 3) + 3;
@@ -158,6 +168,8 @@ bool Cloud::rtdbPutBytes(const String& path, const uint8_t* data, size_t len) {
   return ok;
 }
 
+// Cloud Storage upload of one part through the Firebase Storage REST API; returns the server's MD5 so the caller
+// can compare it with its own.
 bool Cloud::storageUpload(const String& object, const uint8_t* data, size_t len, String& md5b64) {
   if (!ensureSignedIn()) return false;
   String url = String("https://firebasestorage.googleapis.com/v0/b/") + cfg_->fbBucket + "/o?name=" + urlEncode(object);

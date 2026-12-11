@@ -134,12 +134,16 @@ DEFAULT_FILTER = "compl_tau2"
 
 
 def run_filter(name, acc_g, gyr_rad, dt, q0):
+    """Run one named orientation filter (Madgwick or complementary) over a whole recording."""
     kind, p = FILTERS[name]
     return madgwick(acc_g, gyr_rad, dt, p, q0) if kind == "m" else complementary(acc_g, gyr_rad, dt, p, q0)
 
 
 # ------------------------------------------------------------------ helpers
 def apply_cal(imu, p):
+    """Apply a node's calibration (accelerometer bias and scale, gyro bias) to raw IMU columns.
+    Returns (accel in g, gyro in deg/s) as numpy arrays.
+    """
     a = imu[["ax", "ay", "az"]].to_numpy(float)
     g = imu[["gx", "gy", "gz"]].to_numpy(float)
     if p:
@@ -167,15 +171,20 @@ def quiet_window(t, g, t_end, win=3.0):
 
 
 def bandpass(x, fs, lo, hi, order=2):
+    """Zero-phase Butterworth band-pass filter (filtfilt, so no time shift is introduced)."""
     b, a = butter(order, [lo / (fs / 2), hi / (fs / 2)], "band")
     return filtfilt(b, a, x, axis=0)
 
 
 def interp(t, tq, y):
+    """Linear interpolation of y(t) at query times tq."""
     return np.interp(tq, t, y)
 
 
 def utc_map(imu):
+    """Linear map from node time to UTC milliseconds, fitted from the rows that carry a UTC stamp.
+    Returns a function t -> utc_ms, or None if the session has no UTC reference.
+    """
     m = imu.utc_ms.notna()
     if m.sum() < 2:
         return None
@@ -221,6 +230,9 @@ def contacts_from_raw(t, fsr, fs, on_frac=0.75, off_frac=0.55, win_s=5.0, min_ms
 
 
 def stance_stats(ic, to):
+    """Median stance time, stride time, duty factor and stride CV from contact (ic) and toe-off (to)
+    times, using only strides between 0.4 and 2 s.
+    """
     st, sd = [], []
     for k in range(len(ic) - 1):
         tt = to[(to > ic[k]) & (to < ic[k + 1])]
@@ -235,6 +247,9 @@ def stance_stats(ic, to):
 
 # ------------------------------------------------------------------ TCX context
 def load_tcx(path):
+    """Read a Google Health / Garmin TCX file into a DataFrame of UTC time, distance, altitude, heart
+    rate, speed (10 s centred difference) and gradient. Returns None if the file does not exist.
+    """
     if not path.exists():
         return None
     ns = {"t": "http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"}
@@ -242,6 +257,7 @@ def load_tcx(path):
     rows = []
     for tp in root.iter("{%s}Trackpoint" % ns["t"]):
         def f(tag):
+            """Float value of a TCX child element, or NaN if it is missing."""
             e = tp.find("t:" + tag, ns)
             return float(e.text) if e is not None and e.text else np.nan
         tm = tp.find("t:Time", ns)
@@ -271,6 +287,10 @@ def load_tcx(path):
 
 # ------------------------------------------------------------------ main pipeline
 def main():
+    """Analyse one session: contacts, stride classification, orientation with every filter, landing
+    angle, pelvic drop, step width and trends. Writes per-stride CSVs per leg, gait_summary.json,
+    a Markdown summary and plots to <session>/gait/.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("session")
     ap.add_argument("--cal", default=str(DATA_HOME / "calibration.json"))
@@ -404,6 +424,9 @@ def main():
 
     # IMU-based initial contact (Aminian-style: first minimum of sagittal gyro after the mid-swing peak)
     def imu_ic(leg):
+        """IMU-only initial contacts for one leg: peaks of the low-passed shank angular rate, used to
+        measure the IMU-vs-FSR contact lag.
+        """
         nd, ws = node[LEGS[leg]], shank[leg]["ws"]
         t = nd["t"]
         b, a_ = butter(2, 15 / (nd["fs"] / 2))
@@ -526,6 +549,9 @@ def main():
                 continue
 
             def prop(idx, b0, direction):
+                """Propagate the Earth's magnetic field vector through a stride by rotating it with the gyroscope,
+                starting from field b0 measured outside the passing window, forwards (+1) or backwards (-1).
+                """
                 v = b0.copy()
                 outv = [v.copy()]
                 for k in idx[1:]:
@@ -588,6 +614,7 @@ def main():
 
 # ------------------------------------------------------------------ summaries
 def desc(x):
+    """Descriptive statistics of a column: n, mean, SD, CV, median, 5th and 95th percentiles."""
     x = pd.to_numeric(x, errors="coerce").dropna()
     if len(x) < 3:
         return None
@@ -597,6 +624,9 @@ def desc(x):
 
 
 def trend(T, col):
+    """Change of a metric through the run: linear slope per 10 min, first vs last 20 % of strides and
+    a Mann-Whitney U test between them. Needs at least 20 strides.
+    """
     m = T[[col, "time_into_run_s"]].dropna()
     if len(m) < 20:
         return None
@@ -610,6 +640,9 @@ def trend(T, col):
 
 
 def summarise(tables, steps, filt_names):
+    """Build the summary dict: per-leg statistics for every metric (running strides only), left/right
+    symmetry, per-filter stride-to-stride jitter, and trends.
+    """
     s = {"legs": {}, "filters": {}}
     F = DEFAULT_FILTER if DEFAULT_FILTER in filt_names else filt_names[0]
     keys = ["stride_ms", "stance_ms", "swing_ms", "cadence_spm", "duty_factor", f"shank_ic_deg_{F}", f"shank_icrel_deg_{F}", f"pdrop_deg_{F}",
@@ -654,6 +687,7 @@ def summarise(tables, steps, filt_names):
 
 
 def md(s):
+    """Render the gait summary as Markdown (tables of per-leg statistics and filter comparison)."""
     F = DEFAULT_FILTER
     L = [f"# Gait summary: {s['session']}", "", f"Run window {s['run_window_s'][2]} s, median stride {s.get('median_stride_s')} s. "
          f"Strides by activity: {s.get('activity_counts')}. Table = running strides only.", ""]
@@ -699,6 +733,7 @@ def md(s):
 
 
 def plots(tables, steps, out, shank, node, t_run0):
+    """Plot per-stride metrics through the run (and the live step stream and pace if present)."""
     F = DEFAULT_FILTER
     cols = [("cadence_spm", "cadence (spm)"), (f"shank_ic_deg_{F}", "shank angle at IC (°)"), (f"pdrop_deg_{F}", "pelvic drop (°)"),
             ("stance_ms", "stance (ms)")]

@@ -31,6 +31,11 @@ REC = {
 
 
 def read_blocks(path):
+    """Read a log file as 4 KB blocks and keep the valid ones.
+
+    A block is valid if its magic matches and its CRC-32 (computed with the CRC field zeroed) is
+    correct. Returns ([(seq, t0_us, rec_size, count, body_bytes), ...], number_of_bad_blocks).
+    """
     data = path.read_bytes()
     good, bad = [], 0
     for off in range(0, len(data) - BLOCK + 1, BLOCK):
@@ -49,6 +54,11 @@ def read_blocks(path):
 
 
 def decode(path):
+    """Decode one stream file into a DataFrame using the record layout in REC.
+
+    Delta streams (IMU, magnetometer) rebuild absolute times from the block start time plus the
+    cumulative per-record time deltas; event streams carry their own absolute times.
+    """
     st, delta, cols = REC[path.name]
     blocks, bad = read_blocks(path)
     rows = []
@@ -65,6 +75,12 @@ def decode(path):
 
 
 def main(sdir):
+    """Decode every node folder of a session to CSV and fit each shin's clock to the hub.
+
+    The beacon fit keeps the least-delayed 30 % of beacons and refits four times (upper envelope), so
+    the always-positive radio delays do not bias the offset. Writes sync_report.json with the fit,
+    drift and delay statistics.
+    """
     sdir = pathlib.Path(sdir)
     report = {"session": sdir.name, "roles": {}}
     hub_meta = json.loads((sdir / "hub" / "meta.json").read_text()) if (sdir / "hub" / "meta.json").exists() else {}

@@ -36,6 +36,11 @@ TRIM_S = 1.0          # ignore the first/last second of static segments (hand le
 
 # ------------------------------------------------------------------ loading
 def load(sdir):
+    """Load every node's decoded CSVs (imu, mag, fsr_edges, marks, meta) for one session, on hub time.
+
+    Returns {role: {'imu': DataFrame, 'mag': ..., 'segs': {label: (t_start, t_end)}}}, where the
+    segments come from the calibration marks logged by the nodes, merged with the phone's marks.
+    """
     S = {}
     for r in ROLES:
         d = sdir / r
@@ -102,21 +107,36 @@ def segments(marks):
 
 
 def seg(df, s, trim=TRIM_S):
+    """Return the rows of df inside a marked segment (t_start, t_end), trimming `trim` seconds
+    at each end so transitions between protocol steps are excluded.
+    """
     a, b = s
     return df[(df.t >= a + trim) & (df.t <= b - trim)]
 
 
 def fs_of(imu):
+    """Effective sample rate (Hz) of an IMU table, from the median time step."""
     return 1.0 / float(np.median(np.diff(imu.t.to_numpy())))
 
 
 # ------------------------------------------------------------------ IMU
 def accel_model(p, A):
+    """Accelerometer error model for the least-squares fit: |(a - bias) / scale| for each sample.
+
+    A perfectly calibrated accelerometer at rest reads exactly 1 g, so the fit drives this towards 1.
+    """
     b, s = p[:3], p[3:6]
     return np.linalg.norm((A - b) / s, axis=1)
 
 
 def imu_bench(r, n, R, figs):
+    """Bench test A for one node: noise and bias at rest, gyro and accelerometer calibration.
+
+    Uses the still segment for gyro bias, noise density and Allan deviation; the six-face segments for a
+    six-position accelerometer calibration and an independent least-squares ellipsoid fit; the tilt
+    segments for tilt RMSE; and the 90-degree turns for gyro scale. Returns a results dict and adds
+    plots to `figs`.
+    """
     imu, sg = n["imu"], n["segs"]
     out = {}
     fs = fs_of(imu)
@@ -167,6 +187,7 @@ def imu_bench(r, n, R, figs):
     tilts = sorted([k for k in sg if k.startswith("b_tilt")], key=lambda k: int(k[6:]))
     if "b_tilt0" in tilts and len(tilts) >= 3:
         def gvec(k, c):
+            """Mean calibrated gravity direction (unit vector) in marked segment k using calibration c."""
             a = seg(imu, sg[k])[["ax", "ay", "az"]].mean().to_numpy()
             a = (a - c[0]) / c[1]
             return a / np.linalg.norm(a)
@@ -196,6 +217,11 @@ def imu_bench(r, n, R, figs):
 
 
 def allan(x, fs, max_pts=30):
+    """Overlapping Allan deviation of a 3-axis rate signal (deg/s) sampled at fs.
+
+    Returns [(tau_s, [sigma_x, sigma_y, sigma_z]), ...] over logarithmically spaced cluster times, or None
+    if the record is shorter than 10 s. Used to read gyro noise and bias instability.
+    """
     N = len(x)
     if N < fs * 10:
         return None
@@ -226,6 +252,9 @@ def impacts(imu, s, thr_g=1.0, refractory=0.25):
 
 
 def sync_test(S, seg_id, thr_g):
+    """Check clock synchronisation with shared impacts: every node detects the hop landings in a marked
+    segment, and the spread of the same impact's time across nodes is the residual sync error.
+    """
     have = [r for r in ROLES if r in S and seg_id in S[r]["segs"]]
     if len(have) < 2:
         return None
@@ -266,10 +295,16 @@ def ellipsoid_fit(M):
 
 
 def dipole(d, k, d0, n):
+    """Magnet field model |dB| = k / (d + d0)^n used to turn a field magnitude into a distance."""
     return k / np.power(d + d0, n)
 
 
 def mag_bench(n, R, figs):
+    """Bench test B: fit the magnet distance law from the ruler steps (4-20 cm).
+
+    Removes hard/soft-iron offsets, averages |B| per marked distance, fits the dipole law, and reports a
+    leave-one-out error (each distance predicted from a fit to all the others).
+    """
     if "mag" not in n:
         return None, None
     mag, sg = n["mag"], n["segs"]
@@ -339,6 +374,9 @@ def mag_bench(n, R, figs):
 
 # ------------------------------------------------------------------ strapped protocol (feet / lifts / FSR)
 def strapped(S):
+    """Strapped protocol: with nodes on the body, compare FSR contacts with the IMU impact for each
+    foot and report the timing offset between them.
+    """
     out = {}
     for r in ["shinL", "shinR"]:
         if r not in S or "fsr_edges" not in S[r]:
@@ -360,6 +398,9 @@ def strapped(S):
 
 # ------------------------------------------------------------------ body check (strapped, shoes on)
 def body(S):
+    """Body protocol: stand, lift each foot, toes, heels. Records the FSR range per posture so the
+    contact thresholds and FSR placement can be checked.
+    """
     out = {}
     steps = ["body_stand", "body_lift_l", "body_lift_r", "body_toes", "body_heels"]
     fsr = {}
@@ -417,6 +458,10 @@ def body(S):
 
 # ------------------------------------------------------------------ video contact-timing validation
 def video(S, frames, fps):
+    """Video protocol: compare FSR contact times with events marked on 240 fps video frames.
+
+    `frames` is a CSV of (frame, event); stomps at the start align the video clock to hub time.
+    """
     if frames is None:
         return None
     F = pd.read_csv(frames)
@@ -467,6 +512,7 @@ def video(S, frames, fps):
 
 
 def summ(d):
+    """Summarise timing differences (ms): n, bias, SD, mean absolute error and 95th percentile."""
     if not d:
         return None
     d = np.array(d)
@@ -476,6 +522,7 @@ def summ(d):
 
 # ------------------------------------------------------------------ figures + markdown
 def figures(figs, outdir):
+    """Write the calibration figures (Allan deviation, magnet fit, timing histograms) to outdir."""
     if figs.get("allan"):
         fig, ax = plt.subplots(figsize=(5, 3.6))
         for r, ad in figs["allan"]:
@@ -514,6 +561,7 @@ def figures(figs, outdir):
 
 
 def markdown(rep):
+    """Render the calibration report dict as a Markdown summary (tables per protocol)."""
     L = ["# Calibration results: " + rep["session"], ""]
     imu = {r: v for r, v in rep.get("imu", {}).items() if v}
     if imu:
@@ -580,6 +628,9 @@ def markdown(rep):
 
 
 def main():
+    """Command line: run every protocol found in the session's marks and write calibration.json,
+    the Markdown report and figures.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("session")
     ap.add_argument("--frames", default=None)

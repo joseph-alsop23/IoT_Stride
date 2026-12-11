@@ -52,18 +52,22 @@ ROLES = ["hub", "shinL", "shinR"]
 
 # ----------------------------------------------------------------- helpers
 def fs():
+    """Firestore client (created lazily by the Admin SDK)."""
     return firestore.client()
 
 
 def bucket():
+    """Default Cloud Storage bucket of the project."""
     return storage.bucket()
 
 
 def redirect_uri() -> str:
+    """OAuth redirect URI; Hosting rewrites /api/google/callback to google_auth_callback."""
     return APP_URL.value.rstrip("/") + "/api/google/callback"
 
 
 def save_blob(path: str, data, content_type="application/json"):
+    """Upload a dict/list (as JSON) or bytes to Cloud Storage at path."""
     b = bucket().blob(path)
     if isinstance(data, (dict, list)):
         data = json.dumps(data, indent=1)
@@ -88,6 +92,7 @@ def find_key(obj, key):
 
 
 def parse_rfc3339(s: str | None) -> dt.datetime | None:
+    """Parse an RFC 3339 timestamp (Google APIs return nanoseconds; Python keeps microseconds)."""
     if not s:
         return None
     s = s.replace("Z", "+00:00")
@@ -100,6 +105,7 @@ def parse_rfc3339(s: str | None) -> dt.datetime | None:
 
 # ----------------------------------------------------------------- Google OAuth
 def set_google_status(**kw):
+    """Record the Google Health connection state in settings/google for the app to show."""
     fs().document("settings/google").set({**kw, "updatedAt": firestore.SERVER_TIMESTAMP}, merge=True)
 
 
@@ -122,6 +128,10 @@ def google_auth_start(req: https_fn.Request) -> https_fn.Response:
 
 @https_fn.on_request(region=REGION, secrets=[GOOGLE_CLIENT_SECRET])
 def google_auth_callback(req: https_fn.Request) -> https_fn.Response:
+    """OAuth redirect target: check the state value (CSRF protection, 15 min lifetime), exchange the
+    authorization code for tokens and store the refresh token in private/google, which no client can
+    read. Then send the browser back to the app.
+    """
     st = fs().document("private/oauth_state").get().to_dict() or {}
     if not st or req.args.get("state") != st.get("state") or time.time() - st.get("at", 0) > 900:
         return https_fn.Response("Invalid or expired sign-in attempt. Start again from the web app.", status=400)
@@ -147,6 +157,7 @@ def google_auth_callback(req: https_fn.Request) -> https_fn.Response:
 
 class GoogleHealth:
     def __init__(self):
+        """Exchange the stored refresh token for a short-lived access token."""
         d = fs().document("private/google").get().to_dict()
         if not d or "refresh_token" not in d:
             raise RuntimeError("Google Health not connected")
@@ -159,6 +170,7 @@ class GoogleHealth:
         self.token = r.json()["access_token"]
 
     def get(self, path, params=None, raw=False):
+        """GET a Google Health API path with retries and exponential back-off on 429/5xx responses."""
         for attempt in range(4):
             r = requests.get(GH + path, params=params, timeout=60,
                              headers={"Authorization": "Bearer " + self.token, "Accept": "*/*" if raw else "application/json"})
@@ -171,6 +183,7 @@ class GoogleHealth:
         raise RuntimeError(f"gave up: {path}")
 
     def points(self, data_type, flt, method="", version="v4", page_size=None):
+        """List data points of one type matching a filter, following page tokens until done."""
         path = f"/{version}/users/me/dataTypes/{data_type}/dataPoints{method}"
         p, out = {"filter": flt}, []
         if page_size:
@@ -208,6 +221,7 @@ def session_window(sid: str) -> tuple[dt.datetime, dt.datetime, dict]:
 
 
 def pick_exercise(exercises: list, start: dt.datetime, end: dt.datetime):
+    """Choose the Google Health exercise that overlaps the session window the most."""
     best, best_overlap = None, 0.0
     for e in exercises:
         iv = find_key(e, "interval") or {}
@@ -221,6 +235,7 @@ def pick_exercise(exercises: list, start: dt.datetime, end: dt.datetime):
 
 
 def first_trackpoint(tcx: bytes):
+    """Latitude and longitude of the first point of a TCX route (for the weather lookup)."""
     t = tcx.decode("utf-8", "ignore")
     la = re.search(r"<LatitudeDegrees>([-\d.]+)</LatitudeDegrees>", t)
     lo = re.search(r"<LongitudeDegrees>([-\d.]+)</LongitudeDegrees>", t)
@@ -228,6 +243,9 @@ def first_trackpoint(tcx: bytes):
 
 
 def weather_at(lat: float, lon: float, when: dt.datetime) -> dict:
+    """Hourly Open-Meteo weather at a place and time: the forecast API (which also serves the last 92
+    days) for recent runs, the archive API for older ones. No API key is needed.
+    """
     hourly = "temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,precipitation"
     age_days = (dt.datetime.now(dt.timezone.utc) - when).days
     if age_days <= 90:  # forecast API serves up to 92 past days
@@ -249,6 +267,10 @@ def weather_at(lat: float, lon: float, when: dt.datetime) -> dict:
 
 
 def pull_context(sid: str) -> dict:
+    """Pull all context for a session: the matching exercise (route, heart rate, speed), the night's
+    sleep, 28 days of daily HRV and resting heart rate, and weather at the start point. Raw
+    responses go to Storage context/<sid>/; the summary is returned for Firestore.
+    """
     start, end, meta = session_window(sid)
     summary: dict = {"start": start.isoformat(), "end": end.isoformat(), "pulledAt": dt.datetime.now(dt.timezone.utc).isoformat()}
     base = f"context/{sid}"
@@ -317,6 +339,9 @@ def pull_context(sid: str) -> dict:
 
 
 def process_session(sid: str):
+    """Pull context for a session and store it in sessions/<sid> with a status the app shows
+    (context_ready, waiting_google or context_error).
+    """
     doc = fs().document(f"sessions/{sid}")
     try:
         ctx = pull_context(sid)
@@ -336,6 +361,7 @@ HOME = pathlib.Path("/tmp/stride")
 def claim(sid: str) -> bool:
     """Only one invocation analyses a session (every node's upload fires this trigger)."""
     def tx(cur):
+        """Transaction body: take the session unless another live claim (younger than 15 min) holds it."""
         if cur and cur.get("state") in ("claimed", "downloading", "analysing", "done", "no_run") and \
                 time.time() * 1000 - cur.get("at", 0) < 15 * 60 * 1000:
             return cur          # someone else has it (stale claims older than 15 min are retaken)
@@ -348,6 +374,9 @@ def claim(sid: str) -> bool:
 
 
 def analyse(sid: str, node: dict) -> bool:
+    """Run the analysis pipeline (the tools/ code copied into stride_tools/) for one session in /tmp
+    and publish the run report. Returns True on success.
+    """
     os.environ["STRIDE_HOME"] = str(HOME)
     os.environ.setdefault("MPLCONFIGDIR", "/tmp/mpl")
     (HOME / "data").mkdir(parents=True, exist_ok=True)
@@ -391,6 +420,10 @@ def analyse(sid: str, node: dict) -> bool:
 @db_fn.on_value_written(reference="/uploads/{sid}/{role}", region=REGION, secrets=[GOOGLE_CLIENT_SECRET],
                         timeout_sec=540, memory=options.MemoryOption.GB_2, cpu=1, max_instances=3)
 def on_upload_written(event: db_fn.Event[db_fn.Change]) -> None:
+    """Trigger on every write to /uploads/<sid>/<role>. Ignores progress updates; when a node reports
+    done and every expected node has finished, claims the session (so a repeated or concurrent
+    trigger exits), pulls context and runs the analysis.
+    """
     sid, role = event.params["sid"], event.params["role"]
     after = event.data.after
     if role not in ROLES or not isinstance(after, dict) or not after.get("done"):
@@ -443,6 +476,7 @@ def request_analysis(req: https_fn.CallableRequest):
 
 @scheduler_fn.on_schedule(schedule="every 30 minutes", region=REGION, secrets=[GOOGLE_CLIENT_SECRET], timeout_sec=540)
 def retry_context(event: scheduler_fn.ScheduledEvent) -> None:
+    """Every 30 min: retry sessions whose Google Health run was not yet available (for up to 48 h)."""
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=48)
     for d in fs().collection("sessions").where("status", "in", ["waiting_google", "context_error"]).stream():
         s = d.to_dict()
@@ -454,6 +488,9 @@ def retry_context(event: scheduler_fn.ScheduledEvent) -> None:
 @scheduler_fn.on_schedule(schedule="45 7 * * *", timezone=scheduler_fn.Timezone("Europe/London"), region=REGION,
                           secrets=[GOOGLE_CLIENT_SECRET], timeout_sec=300)
 def daily_context(event: scheduler_fn.ScheduledEvent) -> None:
+    """Every morning: store last night's sleep and the day's HRV, resting heart rate and respiratory
+    rate in daily/<date>, so baselines build up even on days without a run.
+    """
     gh = GoogleHealth()
     today = dt.date.today()
     sleep = gh.points("sleep", f'sleep.interval.civil_end_time >= "{today.isoformat()}" AND sleep.interval.civil_end_time < "{(today + dt.timedelta(days=1)).isoformat()}"', ":reconcile")
@@ -475,6 +512,7 @@ def daily_context(event: scheduler_fn.ScheduledEvent) -> None:
 
 @https_fn.on_call(region=REGION, secrets=[GOOGLE_CLIENT_SECRET], timeout_sec=300)
 def request_context(req: https_fn.CallableRequest):
+    """Callable from the web app (owner only): re-pull context for one session."""
     if not req.auth or req.auth.uid != OWNER_UID.value:
         raise https_fn.HttpsError(https_fn.FunctionsErrorCode.PERMISSION_DENIED, "owner only")
     sid = (req.data or {}).get("sessionId", "")

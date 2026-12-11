@@ -18,6 +18,7 @@ ROLES = {"hub": "Pelvis hub", "shinL": "Left shin", "shinR": "Right shin"}
 
 
 def stats(x):
+    """n, mean, SD, median and 95th percentile of a numeric column (None if empty)."""
     x = pd.to_numeric(x, errors="coerce").dropna()
     if x.empty:
         return None
@@ -27,6 +28,9 @@ def stats(x):
 
 
 def main():
+    """Summarise a live_logger CSV: battery discharge and estimated runtime to the cut-off voltage per
+    node, ESP-NOW and Wi-Fi RSSI, and Firebase write latency; also saves a summary figure.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("csv")
     ap.add_argument("--cutoff-mv", type=float, default=3500, help="usable-capacity cutoff for the runtime estimate")

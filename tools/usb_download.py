@@ -30,6 +30,7 @@ ESPRESSIF_VID = 0x303A
 
 
 def readline(ser, timeout=5.0):
+    """Read one line from the serial port, giving up after `timeout` seconds."""
     end = time.time() + timeout
     buf = b""
     while time.time() < end:
@@ -58,12 +59,14 @@ def wait_for(ser, prefixes, timeout=10.0):
 
 
 def send(ser, text):
+    """Send one console command to the node."""
     ser.reset_input_buffer()
     ser.write((text + "\n").encode())
     ser.flush()
 
 
 def ls(ser):
+    """Ask the node for its role, stored sessions and free flash (the `ls` console command)."""
     send(ser, "ls")
     role, sessions, free = None, [], None
     while True:
@@ -81,6 +84,7 @@ def ls(ser):
 
 
 def dump(ser, sid, outdir):
+    """Download one session over USB with the `dump` command, checking each file's CRC-32."""
     send(ser, f"dump {sid}")
     outdir.mkdir(parents=True, exist_ok=True)
     got, total = [], 0
@@ -111,6 +115,7 @@ def dump(ser, sid, outdir):
 
 
 def ports(arg_port):
+    """Serial ports to try: the one given, or every port with Espressif's USB vendor ID."""
     if arg_port:
         return [arg_port]
     found = [p.device for p in list_ports.comports() if p.vid == ESPRESSIF_VID]
@@ -121,6 +126,9 @@ def ports(arg_port):
 
 
 def main():
+    """Command line: list or download sessions from every Stride node plugged in over USB, optionally
+    setting its clock or deleting sessions after a verified download.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--port")
     ap.add_argument("--list", action="store_true")

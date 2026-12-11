@@ -3,11 +3,13 @@
 
 namespace sm {
 
+// Write one register over I2C; true on ACK.
 bool i2cWrite8(TwoWire& w, uint8_t addr, uint8_t reg, uint8_t val) {
   w.beginTransmission(addr); w.write(reg); w.write(val);
   return w.endTransmission() == 0;
 }
 
+// Burst-read n registers starting at reg (repeated start).
 bool i2cRead(TwoWire& w, uint8_t addr, uint8_t reg, uint8_t* buf, uint8_t n) {
   w.beginTransmission(addr); w.write(reg);
   if (w.endTransmission(false) != 0) return false;
@@ -16,11 +18,13 @@ bool i2cRead(TwoWire& w, uint8_t addr, uint8_t reg, uint8_t* buf, uint8_t n) {
   return true;
 }
 
+// Read one register, or -1 if the device does not answer.
 int i2cRead8(TwoWire& w, uint8_t addr, uint8_t reg) {
   uint8_t v;
   return i2cRead(w, addr, reg, &v, 1) ? v : -1;
 }
 
+// Round and saturate to int16 for the packed log records.
 static int16_t clamp16(float v) {
   if (v > 32767) return 32767;
   if (v < -32768) return -32768;
@@ -58,6 +62,7 @@ bool Imu::begin(TwoWire& w, uint16_t hz) {
   return type_ != NONE;
 }
 
+// Read one accel+gyro sample in a single burst and convert to mg and 0.1 deg/s (the log units).
 bool Imu::read(int16_t& ax, int16_t& ay, int16_t& az, int16_t& gx, int16_t& gy, int16_t& gz) {
   uint8_t b[14];
   if (type_ == LSM6DS3) {
@@ -88,6 +93,7 @@ bool Imu::read(int16_t& ax, int16_t& ay, int16_t& az, int16_t& gx, int16_t& gy, 
 // ---------- MMC5603 ----------
 static const uint8_t MMC = 0x30;
 
+// MMC5603 in continuous mode at odrHz with automatic set/reset (removes the sensor's offset drift).
 bool Mag::begin(TwoWire& w, uint16_t odrHz) {
   w_ = &w; ok_ = false;
   int id = i2cRead8(w, MMC, 0x39);
@@ -102,6 +108,7 @@ bool Mag::begin(TwoWire& w, uint16_t odrHz) {
   return ok_;
 }
 
+// Read one magnetometer sample (20-bit) and convert to 0.1 uT.
 bool Mag::read(int16_t& mx, int16_t& my, int16_t& mz) {
   uint8_t b[9];
   if (!ok_ || !i2cRead(*w_, MMC, 0x00, b, 9)) return false;

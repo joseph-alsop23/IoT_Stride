@@ -30,6 +30,7 @@ OUT_ROOT = HERE / "data" / "google"
 
 # ---------- auth ----------
 def load_client():
+    """Read the OAuth client ID and secret from client_secret.json (downloaded from Google Cloud)."""
     if not CLIENT_FILE.exists():
         sys.exit(f"Missing {CLIENT_FILE.name}: download the OAuth client JSON from Google Cloud > Credentials.")
     j = json.loads(CLIENT_FILE.read_text())
@@ -38,11 +39,15 @@ def load_client():
 
 
 def save_token(tok):
+    """Store the OAuth token response, stamped with the time it was obtained."""
     tok["obtained_at"] = time.time()
     TOKEN_FILE.write_text(json.dumps(tok, indent=2))
 
 
 def auth():
+    """One-time OAuth authorization-code flow: print the consent URL, read back the code and save the
+    refresh token. `access_type=offline` and `prompt=consent` make Google return a refresh token.
+    """
     cid, secret = load_client()
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
         "client_id": cid, "redirect_uri": REDIRECT, "response_type": "code",
@@ -65,6 +70,9 @@ def auth():
 
 
 def access_token():
+    """Return a valid access token, refreshing it with the stored refresh token when it is within
+    2 minutes of expiry.
+    """
     if not TOKEN_FILE.exists():
         sys.exit("No token yet: run `python google_health.py auth` first.")
     tok = json.loads(TOKEN_FILE.read_text())
@@ -86,6 +94,7 @@ def access_token():
 
 # ---------- HTTP ----------
 def get(path, params=None, raw=False):
+    """GET a Google Health API path with retries and exponential back-off on 429/5xx responses."""
     for attempt in range(5):
         r = requests.get(BASE + path, params=params, timeout=60,
                          headers={"Authorization": "Bearer " + access_token(), "Accept": "*/*" if raw else "application/json"})
@@ -124,12 +133,16 @@ def find_key(obj, key):
 
 
 def save(folder, name, obj):
+    """Save a JSON object or raw bytes into the output folder and return the path."""
     p = folder / name
     p.write_bytes(obj) if isinstance(obj, bytes) else p.write_text(json.dumps(obj, indent=2))
     return p
 
 
 def try_pull(label, fn):
+    """Run one pull step and print, rather than raise, a failure, so one missing data type does not
+    stop the others.
+    """
     try:
         return fn()
     except RuntimeError as e:
@@ -139,6 +152,9 @@ def try_pull(label, fn):
 
 # ---------- pull ----------
 def pull(day: dt.date):
+    """Pull one day of data: that day's exercise sessions with routes (TCX) and heart rate, the night's
+    sleep, and 28 days of daily HRV, resting heart rate and respiratory rate for baselines.
+    """
     out = OUT_ROOT / day.isoformat()
     out.mkdir(parents=True, exist_ok=True)
     d0, d1, base0 = day.isoformat(), (day + dt.timedelta(days=1)).isoformat(), (day - dt.timedelta(days=27)).isoformat()

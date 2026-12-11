@@ -22,6 +22,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 
 
 def init(bucket_name):
+    """Initialise the Firebase Admin SDK from tools/service-account.json and return the Storage bucket."""
     key = HERE / "service-account.json"
     cred = credentials.Certificate(str(key))
     project = json.loads(key.read_text())["project_id"]
@@ -30,6 +31,7 @@ def init(bucket_name):
 
 
 def main():
+    """Command line: list sessions in Cloud Storage, or download one session's raw parts."""
     ap = argparse.ArgumentParser()
     ap.add_argument("session", nargs="?")
     ap.add_argument("--list", action="store_true")

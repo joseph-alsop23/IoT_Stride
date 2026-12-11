@@ -26,6 +26,9 @@ ROLES = ["hub", "shinL", "shinR"]
 
 
 def main():
+    """Poll the hub's /live status every few seconds and append one CSV row per node (battery,
+    RSSI, flash, cloud latency, beacons received) for battery-life and link-quality tests.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--every", type=float, default=10.0, help="seconds between reads")
     ap.add_argument("--db", default=None, help="RTDB URL (default <project>-default-rtdb.europe-west1...)")

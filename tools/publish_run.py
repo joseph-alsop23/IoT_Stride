@@ -18,6 +18,7 @@ F = "compl_tau2"          # orientation filter used for headline numbers (lowest
 
 
 def rnd(x, d=1):
+    """Round to d decimals, returning None for missing or non-finite values (JSON-safe)."""
     try:
         x = float(x)
         return None if not np.isfinite(x) else round(x, d)
@@ -26,6 +27,7 @@ def rnd(x, d=1):
 
 
 def find_key(o, k):
+    """Depth-first search for the first value stored under key k in nested dicts and lists."""
     if isinstance(o, dict):
         if k in o: return o[k]
         for v in o.values():
@@ -53,12 +55,17 @@ def numbers_named(o, names):
 
 
 def binned(T, col, edges):
+    """Median of a per-stride column in time bins given by edges (seconds into the run)."""
     if col not in T: return None
     idx = np.digitize(T.time_into_run_s, edges) - 1
     return [rnd(T[col][idx == i].median(), 1) if (idx == i).sum() >= 3 else None for i in range(len(edges) - 1)]
 
 
 def main():
+    """Build run.json for the web app from a session's gait outputs: headline numbers, per-leg
+    statistics, 30 s series, per-stride columns for every filter, a raw-signal window, filter jitter,
+    context and system diagnostics. --push writes it to /runs/<session> with the Firebase CLI.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("session")
     ap.add_argument("--push", action="store_true")
@@ -89,10 +96,12 @@ def main():
 
     # headline numbers (running strides)
     def legm(leg, k):
+        """Mean of metric k for one leg from the gait summary (None if missing)."""
         v = S.get("legs", {}).get(leg, {}).get(k)
         return v.get("mean") if isinstance(v, dict) else None
 
     def both(k, d=1):
+        """Mean of metric k across the legs that have it."""
         v = [legm(l, k) for l in "LR" if legm(l, k) is not None]
         return rnd(np.mean(v), d) if v else None
 

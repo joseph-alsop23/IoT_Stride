@@ -1,9 +1,27 @@
-// Stride web app v1.0
-//   Home / Run / Runs / Trends: the product (live run, per-run form report, trends with sleep, HRV and weather).
-//   Lab: engineering + test tools (node status, commands, step-detection tests, calibration protocols, data import).
-// Data: Realtime Database only (europe-west1):
-//   /live (hub, every 2-10 s)  /control/cmd|ack  /stepstream (live FSR contacts)  /phonemarks  /steptests
-//   /runs/<sid> (analysed run summaries from tools/publish_run.py)  /profile/targets
+// =====================================================================================================================
+// Stride web app (Firebase Hosting, one ES module, no build step)
+//
+// Views
+//   Home    sensors (battery, storage, link), sync state, last run and its top insight
+//   Run     guided session: checklist -> Prepare -> Calibrate (live tilt per node) -> hops -> live run -> Stop
+//   Runs    list of published runs; each opens an analysis dashboard recomputed in the browser from the per-stride
+//           table, with shared filters (leg, running only, smoothing, outliers, orientation filter, time window)
+//   Trends  metrics across runs, and against sleep, HRV, temperature and pace
+//   Lab     engineering tools: node diagnostics and commands, live 3D body model, step-detection tests, calibration
+//           protocols, data import and run management
+//   Settings targets, Google Health connection, export, account
+//
+// Data (Realtime Database, europe-west1; every path is owner-only in database.rules.json)
+//   /live            status of all three nodes, written by the hub every 2 s (10 s while running)
+//   /control/cmd     commands to the hub (the hub polls it); /control/ack its acknowledgements
+//   /uploads/<sid>   per-node upload progress and manifests; /uploads/<sid>/processed = analysis progress
+//   /stepstream      live foot contacts relayed by the hub; /pose = 10 Hz body pose while Lab > Live is open
+//   /phonemarks      Start / Stop / calibration marks stamped with the phone clock (work without signal)
+//   /steptests       saved step-detection tests;  /profile/targets  the runner's targets
+//   /runs/<sid>      published run summaries (Cloud Function or tools/publish_run.py); demo runs carry demo: true
+//   /server          heartbeat of the laptop analysis service (tools/stride_server.py), if it is running
+// Listeners are attached once the owner signs in (startListeners) and every change re-renders the current view.
+// =====================================================================================================================
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -41,6 +59,7 @@ let targets = { ...TARGET_DEFAULTS, ...LS.get("strideTargets", {}) };
 // ---------------------------------------------------------------- navigation
 const VIEWS = ["home", "run", "history", "detail", "trends", "lab", "settings"];
 let currentView = "home";
+// Switch the visible view (and the URL hash) and render it.
 function show(view, arg) {
   currentView = view;
   document.body.classList.toggle("wide", view === "detail");
@@ -59,6 +78,7 @@ $("hubBadge").onclick = () => { show("lab"); showLab("devices"); };
 $("btnHomeRun").onclick = () => show("run");
 $("btnBack").onclick = () => show("history");
 let labPane = "devices";
+// Switch Lab sub-pane; opening Live starts the pose stream and the 3D model's draw loop.
 function showLab(p) {
   const was = labPane; labPane = p;
   if (p === "live" && was !== "live") { renderFlips(); renderPoseTable(); requestAnimationFrame(poseLoop); }
@@ -98,6 +118,7 @@ window.addEventListener("hashchange", () => {
   else if (VIEWS.includes(v) && v !== currentView) show(v);
 });
 
+// Human-readable message for a Firebase error (most often a missing rule or a sign-in problem).
 function permissionHint(err) {
   if (String(err?.code || err).includes("permission")) return "Permission denied: deploy the database rules (firebase deploy --only database).";
   return String(err?.message || err);
@@ -127,6 +148,7 @@ function startListeners() {
   unsubs.push(() => clearInterval(t));
 }
 
+// /live listener: store the latest status and its arrival time on this phone, then re-render.
 function onLive() {
   renderBadge();
   poseKeepAlive();
@@ -134,6 +156,7 @@ function onLive() {
   if (currentView === "home") renderHomeSensors();
   if (currentView === "run") renderRun();
 }
+// Re-render the current view (called on every data change).
 function render() {
   renderBadge();
   if (currentView === "home") renderHome();
@@ -147,6 +170,7 @@ function render() {
 
 // ---------------------------------------------------------------- node status helpers
 let lastUpdatedAt = 0, liveArrivedAt = 0;
+// How long ago the hub's status arrived, measured with this phone's clock (immune to phone/hub clock skew).
 function hubAgeMs() {
   if (!live?.updatedAt) return Infinity;
   // the first snapshot after opening the app can be old: trust its server time; afterwards use arrival time on this phone
@@ -155,6 +179,7 @@ function hubAgeMs() {
 // /live is written every 2 s (10 s while running); allow for a slow write or a Wi-Fi hiccup before calling it offline
 function hubOnline() { return hubAgeMs() < (live?.hub?.state === "running" ? 40000 : 20000); }
 const hubLate = () => hubOnline() && hubAgeMs() > (live?.hub?.state === "running" ? 25000 : 8000);
+// A node counts as online if the hub is online and heard from it in the last few seconds.
 function nodeOnline(key) {
   if (!hubOnline()) return false;
   if (key === "hub") return true;
@@ -162,6 +187,7 @@ function nodeOnline(key) {
   return !!n && n.ageMs < (n.state === "running" ? 15000 : 5000);
 }
 const LIPO = [[3.3, 0], [3.5, 5], [3.6, 12], [3.7, 27], [3.8, 45], [3.9, 62], [4.0, 78], [4.1, 90], [4.2, 100]];
+// Battery percentage from cell voltage (piecewise-linear Li-Po discharge curve).
 function battPct(mv) {
   const v = (mv || 0) / 1000;
   if (v <= LIPO[0][0]) return 0;
@@ -173,6 +199,7 @@ function battPct(mv) {
 }
 const ago = (ms) => ms < 60000 ? Math.round(ms / 1000) + " s" : ms < 3600000 ? Math.round(ms / 60000) + " min" : ms < 86400000 ? Math.round(ms / 3600000) + " h" : Math.round(ms / 86400000) + " d";
 
+// Header badge: how many of the three sensors are online.
 function renderBadge() {
   const b = $("hubBadge");
   if (!live || !hubOnline()) { b.textContent = "sensors offline"; b.className = "badge off"; return; }
@@ -186,7 +213,9 @@ function renderBadge() {
 // ---------------------------------------------------------------- phone marks (work with no connection)
 let phoneMarks = LS.get("stridePhoneMarks", []);
 let knownSession = (() => { try { return localStorage.getItem("strideSession") || ""; } catch (e) { return ""; } })();
+// Remember the current session ID (also in localStorage) so phone marks can be attached to it.
 function setKnownSession(sid) { if (sid && sid !== knownSession) { knownSession = sid; try { localStorage.setItem("strideSession", sid); } catch (e) {} } }
+// Record a mark on the phone clock (and in the cloud when online), so a run can be segmented with no signal.
 function phoneMark(label) {
   const m = { session: knownSession || "", label, utc_ms: Date.now(), hub_online: hubOnline() };
   phoneMarks.push(m);
@@ -195,7 +224,9 @@ function phoneMark(label) {
   renderMarkCount();
   return m;
 }
+// Show how many phone marks are stored on this device.
 function renderMarkCount() { const el = $("markCount"); if (el) el.textContent = `${phoneMarks.length} phone marks stored`; }
+// Download the phone marks as CSV (merged into the analysis by tools/calibrate.py and the pipeline).
 function downloadMarks() {
   const cols = ["session", "label", "utc_ms", "hub_online"];
   const text = [cols.join(",")].concat(phoneMarks.map((m) => cols.map((c) => m[c] ?? "").join(","))).join("\n");
@@ -212,6 +243,7 @@ async function sendCmd(type, label = "") {
   setTimeout(() => { if (pendingCmds.has(id)) { logCmd(`✗ ${type}: no reply from the hub in 10 s`); pendingCmds.delete(id); } }, 10000);
   return id;
 }
+// /control/ack listener: show which nodes acknowledged the last command.
 function onAck(a) {
   if (!a) return;
   const p = pendingCmds.get(a.id);
@@ -223,6 +255,7 @@ function onAck(a) {
   logCmd(`${a.id === 0 ? "auto-stop" : p.type}${a.session ? " (" + a.session + ")" : ""}: ${parts}`);
   if (currentView === "run") renderRun();
 }
+// Append a line to the Lab command log.
 function logCmd(t) {
   const d = document.createElement("div");
   d.textContent = new Date().toLocaleTimeString() + "  " + t;
@@ -242,6 +275,7 @@ for (const b of document.querySelectorAll("[data-cmd]")) {
 
 // ---------------------------------------------------------------- lab: node cards
 const yes = (b) => (b ? '<b class="ok">✓</b>' : '<b class="bad">✗</b>');
+// Lab > Devices: one card per node with state, battery, storage, sensor checks, link quality and diagnostics.
 function renderNodes() {
   const on = hubOnline();
   const net = live?.net;
@@ -301,6 +335,7 @@ let stepTest = null;           // { def, t0, t1, rows, timer }
 let stepTests = {};            // saved results from /steptests
 let lastStepRender = 0;
 
+// Listen to new step events only (startAfter the newest key) so old history is not downloaded.
 function startStepListeners() {
   const q = rquery(ref(rtdb, "stepstream"), orderByKey(), startAfter(String(Date.now() - 3000).padStart(13, "0")));
   unsubs.push(onChildAdded(q, (snap) => onStep(snap.val(), Date.now()),
@@ -308,6 +343,7 @@ function startStepListeners() {
   unsubs.push(onValue(ref(rtdb, "steptests"), (s) => { stepTests = s.val() || {}; renderStepTests(); }));
 }
 
+// One live step event: update per-leg counters, cadence and contact time, and any running step test.
 function onStep(r, arrival) {
   if (!r || !r.leg) return;
   r.arrival = arrival;
@@ -329,6 +365,7 @@ const stMed = (a) => { const b = a.filter((x) => Number.isFinite(x)).sort((x, y)
 const stPct = (a, p) => { const b = a.filter((x) => Number.isFinite(x)).sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.floor(p * b.length))] : null; };
 const stFmt = (x, d = 0) => (x === null || x === undefined || !Number.isFinite(x) ? "–" : x.toFixed(d));
 
+// Per-leg live statistics (steps, cadence, stance, delays) from the recent step events.
 function legStats(rows, leg) {
   const R = rows.filter((r) => r.leg === leg);
   let gaps = 0;
@@ -346,6 +383,7 @@ function legStats(rows, leg) {
   };
 }
 
+// Lab > Steps: live per-leg step counts and timing.
 function renderLiveSteps() {
   const rows = stepTest && !stepTest.t1 ? stepTest.rows : stepRows.slice(-60);
   for (const leg of ["L", "R"]) {
@@ -363,6 +401,7 @@ function renderLiveSteps() {
     lagParts.map(([n, l, r]) => `<tr><td>${n}</td><td>${stFmt(l)}</td><td>${stFmt(r)}</td></tr>`).join("");
 }
 
+// Lab > Steps: choose a test (stand, weight shifts, walk, jog...) with its expected true step counts.
 function renderStepTestPicker() {
   $("stepTestSel").innerHTML = STEP_TESTS.map((t) => `<option value="${t.id}">${t.name}</option>`).join("");
   const upd = () => { const d = STEP_TESTS.find((t) => t.id === $("stepTestSel").value); $("stepTestHint").textContent = d.hint; };
@@ -388,6 +427,7 @@ $("btnStepStart").onclick = async () => {
 };
 $("btnStepStop").onclick = () => stopStepTest();
 
+// Finish a step test, compute detected vs true steps and delays, and save it to /steptests.
 function stopStepTest() {
   if (!stepTest || stepTest.t1) return;
   // keep steps that were already in flight (latency < 2 s) when Stop was pressed
@@ -444,6 +484,7 @@ $("btnStepClear").onclick = async () => {
   stepRows = []; renderLiveSteps();
 };
 
+// Download text as a file (CSV exports).
 function stDownload(name, text) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
@@ -451,6 +492,7 @@ function stDownload(name, text) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+// Saved step tests as cards (mobile-friendly) with detection rate, false steps and delay statistics.
 function renderStepTests() {
   const rows = Object.values(stepTests).sort((a, b) => b.t0 - a.t0);
   if (!rows.length) { $("stepTests").innerHTML = '<p class="muted">No saved tests yet.</p>'; return; }
@@ -567,6 +609,7 @@ const PROTOCOLS = {
 let protocol = "strapped";
 let calRunning = false;
 
+// Calibration protocols: live sensor values per node (FSR, peak acceleration, |B|) to check each step.
 function renderCalLive() {
   const L = live || {};
   $("calLive").innerHTML = ROLES.map(({ key, name }) => {
@@ -577,6 +620,7 @@ function renderCalLive() {
   }).join("");
 }
 
+// Calibration protocols: the steps of the chosen protocol with their buttons.
 function renderCalSteps() {
   const P = PROTOCOLS[protocol];
   $("calIntro").innerHTML = P.intro;
@@ -591,6 +635,7 @@ function renderCalSteps() {
 $("calProtocol").innerHTML = Object.entries(PROTOCOLS).map(([k, p]) => `<option value="${k}">${p.name}</option>`).join("");
 $("calProtocol").onchange = (e) => { if (!calRunning) { protocol = e.target.value; renderCalSteps(); } else e.target.value = protocol; };
 
+// Run one protocol step: send start/end marks to the nodes and stamp them on the phone clock as a backup.
 async function runStep(s) {
   if (calRunning) return;
   if (!live?.hub?.session && !knownSession && !confirm("No session seen yet. Record this step on the phone's clock anyway?")) return;
@@ -619,12 +664,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ==================================================================== SYNC + CALIBRATION
 const serverOnline = () => !!server?.at && Date.now() - server.at < 60000;
+// Sessions with upload or analysis activity, newest first.
 function syncSessions() {
   // sessions that are uploading or waiting for analysis (not yet turned into a run report)
   return Object.entries(uploads || {}).filter(([sid, u]) => u && typeof u === "object" && !runs[sid] &&
     !["no_run"].includes(u.processed?.state) && ROLES.some(({ key }) => u[key] && typeof u[key] === "object"))
     .map(([sid, u]) => ({ sid, u })).sort((a, b) => (a.sid < b.sid ? 1 : -1));
 }
+// One line describing a session's upload/analysis progress.
 function syncLine(sid, u) {
   const parts = ROLES.filter(({ key }) => u[key] || u.expected?.[key]).map(({ key, short }) => {
     const r = u[key];
@@ -638,6 +685,7 @@ function syncLine(sid, u) {
     done: "report ready", error: "analysis failed: " + (u.processed.error || ""), no_run: "no running in this session" }[p] || p;
   return `<div class="metric"><div class="top"><span>${esc(sid)}</span><span class="pill ${p === "error" ? "high" : p === "done" ? "good" : "watch"}">${esc(pt)}</span></div><div class="lr">${parts}</div></div>`;
 }
+// Home sync card: sessions uploading or being analysed.
 function renderSync() {
   const el = $("homeSync"); if (!el) return;
   const list = syncSessions();
@@ -654,6 +702,7 @@ function renderSync() {
 // Base-position calibration: every node averages gravity + gyro over 4 s of standing still and keeps it (NVS).
 // Live tilt is then reported relative to that base. Marks also go into the session log for the analysis.
 let calib = null;    // { t0, left, done, results }
+// Calibrate: countdown, phone marks, then the calibrate command; shows each node's result (ok / moved).
 async function doCalibrate(after) {
   if (calib && !calib.done) return;
   calib = { t0: Date.now(), left: 3, done: false };
@@ -674,11 +723,13 @@ async function doCalibrate(after) {
   try { navigator.vibrate?.(200); } catch (e) {}
   tick(); if (after) after();
 }
+// Short text summary of the nodes' calibration states.
 function calSummary() {
   if (!calib?.results) return "";
   return `<ul class="checklist">${calib.results.map((r) => `<li><span>${r.st === "ok" ? '<b class="ok">✓</b>' : '<b class="mid">!</b>'}</span><span>${r.short}</span>
     <span class="muted small">${r.st === "ok" ? "base set" : r.st === "moved" ? `moved (${r.still}°/s), try again` : r.st === "offline" ? "offline: phone time-stamps only" : "no reply"}</span></li>`).join("")}</ul>`;
 }
+// Table cells for one node's calibration: state, age, live tilt from the base.
 function baseCells() {
   return ROLES.map(({ key, short }) => {
     const n = live?.[key];
@@ -687,6 +738,7 @@ function baseCells() {
       <div class="k">${short} · ${!n ? "no data" : n.calState === 1 ? "measuring" : has ? (n.calAgeMin >= 65534 ? "base stored" : `base set ${n.calAgeMin} min ago`) : "not calibrated"}</div></div>`;
   }).join("");
 }
+// Lab > Devices: body-position card (calibrate button, per-node tilt from the stored base).
 function renderBase() {
   const el = $("labBase"); if (!el) return;
   const busy = calib && !calib.done;
@@ -708,6 +760,7 @@ let poseFlip = { ...POSE_DEF, ...LS.get("stridePoseFlip", {}) };
 const tgt = { obl: 0, tilt: 0, LSag: 0, LFront: 0, RSag: 0, RFront: 0 }, cur = { ...tgt };
 let view = { yaw: -0.6, pitch: 0.25 };
 const clamp1 = (v) => Math.max(-1, Math.min(1, v));
+// Segment angles from a gravity vector relative to the calibrated base: in-plane and out-of-plane (deg).
 function segAngles(p) {
   if (!p || !p.b || !p.g) return null;
   const b = p.b.map((v) => v / 10000);
@@ -720,6 +773,7 @@ function segAngles(p) {
     tilt: Math.acos(clamp1(b[0] * g[0] + b[1] * g[1] + b[2] * g[2])) * 180 / Math.PI,
   };
 }
+// /pose listener: store the newest pose packet for each node.
 function onPose(v) {
   pose = v; poseAt = Date.now();
   const h = segAngles(v?.hub), l = segAngles(v?.shinL), r = segAngles(v?.shinR);
@@ -728,11 +782,13 @@ function onPose(v) {
   if (r && !r.uncal) { tgt.RSag = poseFlip.RSag * r.inPlane; tgt.RFront = poseFlip.RFront * r.outPlane; }
   if (currentView === "lab" && labPane === "live") renderPoseTable();
 }
+// While Lab > Live is open, renew the pose request every 30 s (the hub stops streaming on its own otherwise).
 function poseKeepAlive() {
   const want = currentView === "lab" && labPane === "live";
   if (want && hubOnline() && Date.now() - lastPoseCmd > 30000) { lastPoseCmd = Date.now(); poseWanted = true; sendCmd("pose", "on"); }
   if (!want && poseWanted) { poseWanted = false; lastPoseCmd = 0; if (hubOnline()) sendCmd("pose", "off"); }
 }
+// Lab > Live: table of per-node angles, FSR contact and |B|.
 function renderPoseTable() {
   const el = $("poseTable"); if (!el) return;
   const age = poseAt ? (Date.now() - poseAt) / 1000 : Infinity;
@@ -751,6 +807,7 @@ function renderPoseTable() {
     ${row("Left shin", pose?.shinL, tgt.LSag, tgt.LFront, "sagittal", "frontal")}
     ${row("Right shin", pose?.shinR, tgt.RSag, tgt.RFront, "sagittal", "frontal")}</table>`;
 }
+// Lab > Live: checkboxes to flip an axis sign if a node is mounted the other way round.
 function renderFlips() {
   const el = $("poseFlips"); if (!el) return;
   const names = { hubObl: "Hub obliquity", hubTilt: "Hub tilt", LSag: "Left sagittal", LFront: "Left frontal", RSag: "Right sagittal", RFront: "Right frontal" };
@@ -763,6 +820,7 @@ const rotX = (v, a) => [v[0], v[1] * Math.cos(a) - v[2] * Math.sin(a), v[1] * Ma
 const rotZ = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a), v[2]];
 const add = (a, b, k = 1) => [a[0] + k * b[0], a[1] + k * b[1], a[2] + k * b[2]];
 const legDir = (sag, front, side) => { const t = rad(sag), f = rad(front); const v = [side * Math.sin(f), -Math.cos(t) * Math.cos(f), Math.sin(t) * Math.cos(f)]; const n = Math.hypot(...v); return v.map((x) => x / n); };
+// Draw the pseudo-3D stick figure on the canvas (orbit with drag; feet black on contact).
 function drawPose() {
   const cv = $("poseCanvas"); if (!cv || cv.offsetParent === null) return;
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
@@ -799,6 +857,7 @@ function drawPose() {
   ctx.fillStyle = "#8a8a8a"; ctx.font = "11px Inter, system-ui"; ctx.textAlign = "left";
   ctx.fillText(`pelvis ${cur.obl.toFixed(1)}° / ${cur.tilt.toFixed(1)}°   L shank ${cur.LSag.toFixed(1)}°   R shank ${cur.RSag.toFixed(1)}°`, 12, H - 12);
 }
+// requestAnimationFrame loop for the stick figure while Lab > Live is visible.
 function poseLoop() { if (currentView === "lab" && labPane === "live") { drawPose(); requestAnimationFrame(poseLoop); } }
 (() => {
   const cv = $("poseCanvas"); let drag = null;
@@ -815,9 +874,11 @@ function poseLoop() { if (currentView === "lab" && labPane === "live") { drawPos
 // Stages: prepare (sensor checklist, New session) → calibrate (stand still + 3 hops) → live (timer, steps, cadence,
 // balance) → done. Every step is stamped on the phone, so the flow keeps working out of Wi-Fi range.
 let quickCal = null;          // { id, left } while a calibration countdown runs
+// The run in progress on this phone (kept in localStorage so a reload doesn't lose it).
 function activeRun() { return LS.get("strideActiveRun", null); }
 function setActiveRun(r) { LS.set("strideActiveRun", r); renderRun(); }
 
+// Pre-run checklist items: hub linked, all nodes online, batteries, storage, clock, calibration.
 function checklist() {
   const L = live || {};
   const items = [];
@@ -836,6 +897,7 @@ function checklist() {
   return items;
 }
 
+// Run view: the guided flow, one stage at a time.
 function renderRun() {
   if (currentView !== "run") return;
   const r = activeRun();
@@ -910,6 +972,7 @@ function renderRun() {
   $("rDone").onclick = () => { setActiveRun(null); show("home"); };
 }
 
+// In-run calibration step: countdown and calibrate command, without leaving the Run view.
 async function runQuickCal(s) {
   if (quickCal) return;
   const r = activeRun(); if (!r) return;
@@ -925,6 +988,7 @@ async function runQuickCal(s) {
   r.cal = [...new Set([...(r.cal || []), s.id])]; setActiveRun(r);
 }
 
+// Run view while running: timer, cadence, steps and contact time per leg, left/right balance.
 function renderRunLive() {
   const r = activeRun(); if (!r || !r.t0 || r.t1) return;
   const el = $("runFlow");
@@ -962,6 +1026,7 @@ function renderRunLive() {
     r.t1 = Date.now(); setActiveRun(r);
   };
 }
+// Format seconds as m:ss or h:mm:ss.
 function fmtDur(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); }
 
@@ -970,23 +1035,29 @@ const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
 const f1 = (x, d = 1) => (num(x) === null ? "–" : x.toFixed(d));
 // RTDB turns arrays with gaps into objects: normalise back to arrays of length n
 function len(o) { return Array.isArray(o) ? o.length : o ? Math.max(-1, ...Object.keys(o).map(Number)) + 1 : 0; }
+// RTDB returns arrays with gaps as objects: turn either into a dense array of length n.
 function arr(o, n) { if (Array.isArray(o) && o.length === n) return o.map((v) => (v === undefined ? null : v)); return Array.from({ length: n }, (_, i) => (o && o[i] !== undefined ? o[i] : null)); }
 // Demo runs (flag `demo`): real GPS trace + generated gait data, for testing the dashboard. Kept out of baselines;
 // shown in Trends only when "Include demo runs" is ticked.
 const isDemo = (r) => !!(r && (r.demo || r.emulated));
 let trendsDemo = false;
+// Measured runs only (demo runs excluded), newest first.
 function runList() { return Object.values(runs).filter((r) => r && r.sid && !isDemo(r)).sort((a, b) => (b.start_utc || 0) - (a.start_utc || 0)); }
+// Demo runs (generated gait on real GPS), kept separate from measured data everywhere.
 function emuList() { return Object.values(runs).filter((r) => r && r.sid && isDemo(r)).sort((a, b) => (a.duration_s || 0) - (b.duration_s || 0)); }
 const demoName = (r) => esc(r.demo_info?.label || r.emulation?.run_id?.replaceAll("_", " ") || r.sid);
 const EMU_BANNER = (r) => `<div class="card emubanner"><span class="pill">DEMO</span> Real GPS route and pace from ${esc(r.demo_info?.gps_source?.split(" (")[0] || "Strava")}; gait data generated to match run 1, not measured by the Stride sensors.</div>`;
+// Mean of a metric for one leg of a run.
 function legVal(r, leg, key) { const v = r.legs?.[leg]?.[key]; return v && typeof v === "object" ? num(v.mean) : null; }
 const F = "compl_tau2";
 
+// The runner's median of a metric over their other measured runs (the reference for insights).
 function personalBaseline(key, exceptSid) {
   const v = runList().filter((r) => r.sid !== exceptSid).map((r) => num(r.headline?.[key])).filter((x) => x !== null).sort((a, b) => a - b);
   return v.length ? v[Math.floor(v.length / 2)] : null;
 }
 
+// Score a run's metrics against the runner's targets and baseline (good / watch / work on).
 function assess(r) {
   const h = r.headline || {};
   const M = [];
@@ -1037,6 +1108,7 @@ function assess(r) {
   return M;
 }
 
+// Plain-language findings for a run: fatigue trends (Mann–Whitney), asymmetry, sleep and HRV context.
 function insights(r) {
   const out = [];
   const M = assess(r);
@@ -1100,6 +1172,7 @@ const legend = (items) => `<div class="legend">${items.map(([c, t]) => `<span><i
 
 // ==================================================================== HOME
 let lastSyncAt = 0;
+// Home: sync status bar and Sync now button.
 function renderSyncBar() {
   const info = $("syncInfo"), btn = $("btnSync"); if (!info) return;
   const waiting = ROLES.reduce((a, { key }) => a + (nodeOnline(key) ? (live?.[key]?.pending || 0) : 0), 0);
@@ -1115,6 +1188,7 @@ $("btnSync").onclick = () => {
   sendCmd("upload");
   renderSyncBar();
 };
+// Home: sensor cards with product image, battery and status.
 function renderHomeSensors() {
   renderSyncBar();
   const el = $("homeSensors"); if (!el) return;
@@ -1126,6 +1200,7 @@ function renderHomeSensors() {
   }).join("");
   for (const c of el.querySelectorAll("[data-go]")) c.onclick = () => { show("lab"); showLab("devices"); };
 }
+// Home view.
 function renderHome() {
   const name = (auth.currentUser?.displayName || "").split(" ")[0];
   const hr = new Date().getHours();
@@ -1155,12 +1230,14 @@ function renderHome() {
   $("homePending").innerHTML = pendingRuns().slice(0, 3).map(pendingCard).join("");
   renderSync();
 }
+// Format a run's start time for headings.
 function fmtWhen(ms) {
   if (!ms) return "";
   const d = new Date(ms), now = new Date();
   const day = d.toDateString() === now.toDateString() ? "Today" : d.toDateString() === new Date(now - 86400000).toDateString() ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   return `${day}, ${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
+// Headline numbers of a run (duration, strides, cadence, contact time, form metrics).
 function statsGrid(r, compact) {
   const h = r.headline || {}, c = r.context || {};
   const lv = Object.fromEntries(assess(r).map((m) => [m.key, m.level]));
@@ -1191,6 +1268,7 @@ function pendingRuns() {
   }
   return Object.values(by).filter((p) => p.t0 && !(p.sid && (runs[p.sid] || uploads[p.sid]))).sort((a, b) => b.t0 - a.t0);
 }
+// Card for a run recorded on this phone that has not been uploaded yet.
 function pendingCard(p) {
   return `<div class="card"><h2 class="flex">${fmtWhen(p.t0)} <span class="pill watch">waiting for sync</span></h2>
     <p class="muted small">${p.t1 ? fmtDur((p.t1 - p.t0) / 1000) + " recorded" : "no stop recorded"}${p.sid ? " · session " + esc(p.sid) : ""}. It uploads when the sensors are back on home Wi-Fi.</p></div>`;
@@ -1212,6 +1290,7 @@ function renderHistory() {
 
 // ==================================================================== RUN DETAIL
 let detailSid = null;
+// Open a run's dashboard.
 function openRun(sid) { detailSid = sid; show("detail", sid); renderDetail(); }
 // ==================================================================== RUN DASHBOARD (Runs > a run)
 // Every panel is computed in the browser from the run's per-stride table, so the filters (leg, running strides only,
@@ -1269,6 +1348,7 @@ const ST = {
 const fmt = (v, d = 1) => (num(v) === null ? "–" : v.toFixed(d));
 const pfmt = (p) => (p === null || p === undefined ? "–" : p < 0.001 ? "<0.001" : p.toFixed(3));
 
+// Flatten a run's per-leg stride columns into row objects, using the selected orientation filter's columns.
 function strideRows(r) {
   const out = [];
   for (const leg of ["L", "R"]) {
@@ -1280,6 +1360,7 @@ function strideRows(r) {
   }
   return out;
 }
+// Apply the dashboard filters (leg, running only, time window, outlier rejection) to the stride rows.
 function filtered(r) {
   let rows = strideRows(r).filter((o) => num(o.t) !== null);
   const tmax = Math.max(0, ...rows.map((o) => o.t));
@@ -1298,9 +1379,12 @@ function filtered(r) {
 const legsIn = (rows) => ["L", "R"].filter((l) => rows.some((o) => o.leg === l));
 const legName = (l) => (l === "L" ? "left" : "right"), legCol = (l) => (l === "L" ? CL : CR);
 
+// Segmented control HTML for a dashboard filter.
 function seg(id, opts, cur) { return `<div class="seg mini" data-dash="${id}">${opts.map(([v, t]) => `<button data-v="${v}" class="${String(cur) === String(v) ? "on" : ""}">${t}</button>`).join("")}</div>`; }
+// Metric drop-down HTML for a dashboard panel.
 function metricSel(id, cur, keys) { return `<select class="select mini" data-dashsel="${id}">${keys.map((k) => `<option value="${k}" ${k === cur ? "selected" : ""}>${MET[k].name}</option>`).join("")}</select>`; }
 
+// Run dashboard: every panel is computed here from the filtered stride rows.
 function renderDetail() {
   const r = runs[detailSid];
   const el = $("detail");
@@ -1490,6 +1574,7 @@ function renderDetail() {
   };
 }
 
+// Simpler report for runs published before the per-stride table existed.
 function renderDetailBasic(r) {
   const el = $("detail");
   const S = r.series || {}; const n = len(S.t_min);
@@ -1610,6 +1695,7 @@ $("fileRun").onchange = async (e) => {
   }
   e.target.value = "";
 };
+// Lab > Data: list of runs with delete buttons (demo runs labelled).
 function renderRunAdmin() {
   const el = $("runAdmin"); if (!el) return;
   const list = runList().concat(emuList());
@@ -1621,6 +1707,7 @@ function renderRunAdmin() {
 
 // ==================================================================== SETTINGS
 function fillTargets() { $("tCad").value = targets.cadence; $("tDrop").value = targets.drop; $("tWidth").value = targets.width; $("tSym").value = targets.sym; }
+// Settings view.
 function renderSettings() {
   fillTargets();
   const list = runList();

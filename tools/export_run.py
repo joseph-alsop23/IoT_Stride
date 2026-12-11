@@ -19,6 +19,9 @@ F = "compl_tau2"
 
 
 def main(sdir):
+    """Export a session as CSVs for sharing: per-stride table (both legs), step widths and a 100 Hz
+    time series with every node on the hub clock. Decodes and analyses the session first if needed.
+    """
     sdir = pathlib.Path(sdir).resolve()
     sid = sdir.name
     out = sdir / "export"; out.mkdir(exist_ok=True)

@@ -32,3 +32,7 @@ tools/data/
 firebase/functions/stride_tools/__pycache__/
 *.pyc
 firebase-debug.log
+
+# presentation video (648 MB, over GitHub's 100 MB file limit; shared via the Google Drive link instead)
+Final video/
+*.mp4
